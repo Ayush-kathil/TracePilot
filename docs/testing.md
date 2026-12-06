@@ -47,3 +47,9 @@ Executed via `scripts/evaluate_detection.py` on a 300-point labelled synthetic d
 | `mad` | 22 | 2 | 246 | 0 | 0.917 | 1.000 | 0.957 | 155,360 evals/s |
 
 *Observation*: `rolling_zscore` and `ewma` adapt their baseline when sustained anomalies enter the rolling window, reducing recall on multi-step ramps, whereas `mad` maintains 1.000 recall and 0.957 F1 by resisting historical outliers.
+
+## Investigation & RAG Benchmark (Phase 4)
+Executed via `scripts/benchmark_investigation.py` on Windows 11, Python 3.12.10, SQLite (`aiosqlite`):
+- **RAG indexing (10 documents)**: `108.4 docs/s` (`92.3 ms` total)
+- **RAG semantic search (`top_k=5`)**: `14.40 ms` (`5 hits`)
+- **Investigation workflow (LangGraph deterministic)**: `142.46 ms` (`steps=6`, `tool_calls=7`, `llm_calls=0`)

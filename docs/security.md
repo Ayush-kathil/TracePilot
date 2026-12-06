@@ -19,3 +19,9 @@
 - **RBAC**: `viewer` users have read-only access to detections, rules, and incidents. Creating/acknowledging/resolving incidents or running detection requires `admin`, `sre`, or `engineer`. Updating detection rules, assigning incidents, changing severity, or closing incidents requires `admin` or `sre`.
 - **State Machine Enforcement**: Invalid transitions (e.g., reopening a `CLOSED` incident) are rejected with HTTP 400.
 - **Data-Only Telemetry & Notes**: Incident notes and telemetry messages are stored and rendered as plain text/JSON and are never executed as instructions.
+
+## Investigation & RAG Security Boundary (Phase 4)
+- **Prompt-Injection Defense**: Telemetry, logs, and retrieved documentation are wrapped inside `<UNTRUSTED_EVIDENCE_DATA>` delimiters; common injection directives are neutralized via `sanitize_untrusted_text()`, and secrets are redacted before any LLM call.
+- **Read-Only Tooling**: Investigation tools are strictly read-only, time-bounded, and result-capped; the LLM has zero access to SQL, shell, Python eval, or arbitrary HTTP.
+- **Evidence Grounding**: `validate_and_ground_analysis()` strips any fabricated evidence IDs and downgrades ungrounded hypotheses to `INSUFFICIENT_EVIDENCE`.
+- **Upload Validation**: Knowledge Base uploads enforce `.md`/`.txt`/`.pdf` extension allowlisting, 5 MiB size limit (HTTP 413), SHA-256 deduplication, and never execute uploaded files.

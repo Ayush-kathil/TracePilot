@@ -57,3 +57,21 @@ All `/api/v1/*` endpoints require a Bearer JWT token unless noted.
 - `POST /api/v1/incidents/{incident_id}/resolve` (`admin`, `sre`, `engineer`) — Resolve with required `resolution_summary`.
 - `POST /api/v1/incidents/{incident_id}/close` (`admin`, `sre`) — Permanently close an incident.
 - `GET /api/v1/incidents/{incident_id}/events` — Auditable lifecycle event timeline.
+
+## Investigations (`/api/v1`)
+- `POST /api/v1/incidents/{incident_id}/investigations` (`admin`, `sre`, `engineer`) — Create and optionally run a bounded investigation.
+- `GET /api/v1/investigations` — Paginated list of investigations (`incident_id`, `status`).
+- `GET /api/v1/investigations/{investigation_id}` — Complete investigation workspace (steps, evidence, findings, root causes).
+- `POST /api/v1/investigations/{investigation_id}/run` (`admin`, `sre`, `engineer`) — Execute a `PENDING` or `FAILED` investigation.
+- `POST /api/v1/investigations/{investigation_id}/cancel` (`admin`, `sre`, `engineer`) — Cancel a `PENDING` or `RUNNING` investigation.
+- `GET /api/v1/investigations/{investigation_id}/evidence` — Verified evidence items.
+- `GET /api/v1/investigations/{investigation_id}/findings` — Structured findings.
+- `GET /api/v1/investigations/{investigation_id}/report` — Structured investigation report.
+
+## Knowledge Base (`/api/v1/knowledge`)
+- `POST /api/v1/knowledge/documents` (`admin`, `sre`, `engineer`) — Multipart upload (`.md`, `.txt`, `.pdf`, max 5 MiB).
+- `GET /api/v1/knowledge/documents` — Paginated list of indexed documents.
+- `GET /api/v1/knowledge/documents/{document_id}` — Document metadata.
+- `DELETE /api/v1/knowledge/documents/{document_id}` (`admin`, `sre`) — Delete document and chunks.
+- `POST /api/v1/knowledge/documents/{document_id}/reindex` (`admin`, `sre`, `engineer`) — Re-chunk and re-embed document.
+- `POST /api/v1/knowledge/search` — Semantic search returning source-attributed chunks.
