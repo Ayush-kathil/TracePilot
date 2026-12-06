@@ -18,6 +18,7 @@ from app.api.v1 import (
     incidents,
     investigations,
     knowledge,
+    remediation,
     services,
     simulator,
     telemetry,
@@ -29,6 +30,7 @@ from app.db.base import Base
 from app.db.session import get_engine, get_session_factory
 from app.detection.defaults import ensure_default_detection_rules
 from app.detection.scheduler import detection_scheduler
+from app.remediation.policy import ensure_default_remediation_policies
 from app.services.seed import ensure_default_roles
 
 logger = get_logger(__name__)
@@ -51,6 +53,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     async with factory() as session:
         await ensure_default_roles(session)
         await ensure_default_detection_rules(session)
+        await ensure_default_remediation_policies(session)
         await session.commit()
 
     if settings.detection_enabled and settings.app_env != "test":
@@ -107,6 +110,7 @@ def create_app() -> FastAPI:
     app.include_router(incidents.router, prefix="/api/v1")
     app.include_router(investigations.router, prefix="/api/v1")
     app.include_router(knowledge.router, prefix="/api/v1")
+    app.include_router(remediation.router, prefix="/api/v1")
 
     configure_otel(app)
 
