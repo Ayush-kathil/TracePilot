@@ -3,6 +3,16 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
+import { SeverityBadge, StatusBadge } from "@/components/ui/Badge";
+import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { MetricCard } from "@/components/ui/MetricCard";
+import { PageHeader } from "@/components/ui/PageHeader";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingSkeleton,
+  SignInPrompt,
+} from "@/components/ui/StateViews";
 import {
   api,
   ApiError,
@@ -11,12 +21,15 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
+type ConfirmAction = "approve" | "reject" | "execute" | "rollback" | null;
+
 export default function ApprovalsPage() {
   const { token, user } = useAuth();
   const [proposals, setProposals] = useState<RemediationProposalSummary[]>([]);
   const [selected, setSelected] = useState<RemediationProposalDetail | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [decisionReason, setDecisionReason] = useState("");
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,8 +38,7 @@ export default function ApprovalsPage() {
     async (id: string) => {
       if (!token) return;
       try {
-        const detail = await api.getRemediationDetail(token, id);
-        setSelected(detail);
+        setSelected(await api.getRemediationDetail(token, id));
       } catch (err) {
         setError(err instanceof ApiError ? err.message : "Failed to load proposal");
       }
@@ -44,8 +56,7 @@ export default function ApprovalsPage() {
       const urlId = new URLSearchParams(window.location.search).get("id");
       const targetId = urlId || selected?.id || res.items[0]?.id;
       if (targetId) {
-        const detail = await api.getRemediationDetail(token, targetId);
-        setSelected(detail);
+        setSelected(await api.getRemediationDetail(token, targetId));
       } else {
         setSelected(null);
       }
@@ -60,59 +71,29 @@ export default function ApprovalsPage() {
     loadAll();
   }, [loadAll]);
 
-  const handleApprove = async () => {
-    if (!token || !selected) return;
-    if (!window.confirm(`Approve remediation '${selected.action_name}' on '${selected.target_service}'?`)) {
-      return;
-    }
+  const executeConfirmedAction = async () => {
+    const action = confirmAction;
+    setConfirmAction(null);
+    if (!token || !selected || !action) return;
     setBusy(true);
     setError(null);
     try {
-      const updated = await api.approveRemediation(token, selected.id, decisionReason);
-      setSelected(updated);
-      setDecisionReason("");
+      if (action === "approve") {
+        setSelected(await api.approveRemediation(token, selected.id, decisionReason));
+        setDecisionReason("");
+      } else if (action === "reject") {
+        setSelected(await api.rejectRemediation(token, selected.id, decisionReason.trim()));
+        setDecisionReason("");
+      } else if (action === "execute") {
+        await api.executeRemediation(token, selected.id);
+        await selectProposal(selected.id);
+      } else if (action === "rollback") {
+        await api.rollbackRemediation(token, selected.id);
+        await selectProposal(selected.id);
+      }
       await loadAll();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Approval failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleReject = async () => {
-    if (!token || !selected) return;
-    if (!decisionReason.trim()) {
-      setError("Please enter a rejection reason before rejecting.");
-      return;
-    }
-    if (!window.confirm(`Reject remediation '${selected.action_name}'?`)) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const updated = await api.rejectRemediation(token, selected.id, decisionReason.trim());
-      setSelected(updated);
-      setDecisionReason("");
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Rejection failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleExecute = async () => {
-    if (!token || !selected) return;
-    if (!window.confirm(`Execute '${selected.action_name}' on simulated '${selected.target_service}'?`)) {
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await api.executeRemediation(token, selected.id);
-      await selectProposal(selected.id);
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Execution failed");
+      setError(err instanceof ApiError ? err.message : `Operation '${action}' failed`);
     } finally {
       setBusy(false);
     }
@@ -132,22 +113,6 @@ export default function ApprovalsPage() {
     }
   };
 
-  const handleRollback = async () => {
-    if (!token || !selected) return;
-    if (!window.confirm("Execute rollback handler for this remediation?")) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.rollbackRemediation(token, selected.id);
-      await selectProposal(selected.id);
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Rollback failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const pendingCount = proposals.filter((p) => p.status === "PENDING_APPROVAL").length;
   const approvedCount = proposals.filter((p) => p.status === "APPROVED").length;
   const succeededCount = proposals.filter((p) => p.status === "SUCCEEDED").length;
@@ -157,266 +122,307 @@ export default function ApprovalsPage() {
 
   return (
     <AppShell>
-      <div className="max-w-6xl mx-auto space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Remediation Approval & Verification Centre
-            </h1>
-            <p className="text-sm text-[var(--text-muted)]">
-              Human-in-the-loop approval, controlled simulator execution, and recovery verification
-            </p>
-          </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm"
-          >
-            <option value="">All Statuses</option>
-            {[
-              "PENDING_APPROVAL",
-              "APPROVED",
-              "SUCCEEDED",
-              "REJECTED",
-              "FAILED",
-              "ROLLED_BACK",
-              "VERIFICATION_FAILED",
-            ].map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </header>
+      <div className="flex flex-col gap-5">
+        <PageHeader
+          title="Remediation Approval & Verification"
+          subtitle="Human-in-the-loop approval, controlled simulator execution, and telemetry recovery verification."
+          actions={
+            user && (
+              <select
+                aria-label="Filter proposal status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="rounded-[10px] border border-outline bg-surface px-3 py-2 text-xs text-on-surface"
+              >
+                <option value="">All Statuses</option>
+                {[
+                  "PENDING_APPROVAL",
+                  "APPROVED",
+                  "SUCCEEDED",
+                  "REJECTED",
+                  "FAILED",
+                  "ROLLED_BACK",
+                  "VERIFICATION_FAILED",
+                ].map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            )
+          }
+        />
 
         {!user ? (
-          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm">
-            Please{" "}
-            <Link href="/login" className="text-blue-600 hover:underline">
-              sign in
-            </Link>{" "}
-            to review and approve remediation proposals.
-          </div>
+          <SignInPrompt feature="the Remediation Approval Centre" />
         ) : (
           <>
-            <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {[
-                { label: "Pending Approval", value: pendingCount },
-                { label: "Approved (Ready)", value: approvedCount },
-                { label: "Succeeded", value: succeededCount },
-                { label: "Failed / Verif. Failed", value: failedCount },
-              ].map((c) => (
-                <div
-                  key={c.label}
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
-                >
-                  <p className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                    {c.label}
-                  </p>
-                  <p className="mt-1 text-xl font-semibold">{c.value}</p>
-                </div>
-              ))}
+            <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <MetricCard label="Pending Approval" value={pendingCount} />
+              <MetricCard label="Approved (Ready)" value={approvedCount} />
+              <MetricCard label="Succeeded" value={succeededCount} badgeTone="healthy" />
+              <MetricCard
+                label="Failed / Verif. Failed"
+                value={failedCount}
+                badgeTone={failedCount > 0 ? "critical" : "healthy"}
+              />
             </section>
 
-            {error && (
-              <div className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
-                {error}
-              </div>
-            )}
+            {error && <ErrorState message={error} onRetry={loadAll} />}
 
-            <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-              <aside className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-                <div className="px-4 py-3 border-b border-[var(--border-subtle)] font-semibold text-sm">
-                  Proposals ({proposals.length})
-                </div>
-                {loading && proposals.length === 0 ? (
-                  <p className="p-4 text-xs text-[var(--text-muted)]">Loading...</p>
-                ) : proposals.length === 0 ? (
-                  <p className="p-4 text-xs text-[var(--text-muted)]">
-                    No remediation proposals yet. Open an incident and click &ldquo;Propose Remediation&rdquo;.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[var(--border-subtle)]">
+            {loading && proposals.length === 0 ? (
+              <LoadingSkeleton rows={6} />
+            ) : proposals.length === 0 ? (
+              <EmptyState
+                title="No remediation proposals yet"
+                description="Open an incident and click Propose Remediation to generate an allowlisted proposal."
+              />
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <aside className="lg:col-span-4 bg-surface border border-outline rounded-2xl overflow-hidden">
+                  <div className="px-4 py-3 border-b border-outline-subtle text-[13px] font-semibold text-on-surface">
+                    Proposals ({proposals.length})
+                  </div>
+                  <div className="divide-y divide-outline-subtle max-h-[620px] overflow-y-auto">
                     {proposals.map((p) => (
                       <button
                         key={p.id}
                         type="button"
                         onClick={() => selectProposal(p.id)}
-                        className={`w-full text-left p-3 text-xs space-y-1 hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
-                          selected?.id === p.id ? "bg-blue-50 dark:bg-slate-800" : ""
+                        className={`w-full text-left p-3.5 text-xs space-y-1.5 hover:bg-canvas transition-colors duration-150 ${
+                          selected?.id === p.id ? "bg-primary-container/50" : ""
                         }`}
                       >
-                        <div className="font-semibold">{p.action_name}</div>
-                        <div className="text-[var(--text-muted)]">
-                          {p.target_service} · {p.status}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-on-surface truncate">
+                            {p.action_name}
+                          </span>
+                          <StatusBadge status={p.status} />
                         </div>
-                        <div className="text-[11px] text-[var(--text-muted)]">
-                          Risk: {p.risk_category} ({p.risk_score})
+                        <div className="flex items-center justify-between text-text-secondary">
+                          <span className="font-mono">{p.target_service}</span>
+                          <SeverityBadge severity={p.risk_category} />
                         </div>
                       </button>
                     ))}
                   </div>
-                )}
-              </aside>
+                </aside>
 
-              <div className="lg:col-span-3 space-y-4">
-                {!selected ? (
-                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center text-sm text-[var(--text-muted)]">
-                    Select a remediation proposal to inspect risk, approve, execute, or verify recovery.
-                  </div>
-                ) : (
-                  <>
-                    <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h2 className="text-lg font-semibold">
-                            {selected.action_name} → {selected.target_service}
-                          </h2>
-                          <p className="text-xs text-[var(--text-muted)] font-mono">
-                            Status: {selected.status} · Risk: {selected.risk_category} (
-                            {selected.risk_score}) · Evidence refs: {selected.evidence_refs.length}
-                          </p>
+                <div className="lg:col-span-8 space-y-4">
+                  {!selected ? (
+                    <EmptyState
+                      title="Select a proposal"
+                      description="Choose a proposal to inspect risk, approve, execute, or verify recovery."
+                    />
+                  ) : (
+                    <>
+                      <section className="bg-surface border border-outline rounded-2xl p-5 space-y-4">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <h2 className="text-lg font-semibold text-on-surface font-mono">
+                              {selected.action_name} → {selected.target_service}
+                            </h2>
+                            <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                              <StatusBadge status={selected.status} />
+                              <SeverityBadge severity={selected.risk_category} />
+                              <span className="font-mono text-xs text-text-muted tabular-nums">
+                                Score: {selected.risk_score} · Evidence: {selected.evidence_refs.length}
+                              </span>
+                            </div>
+                          </div>
+                          <Link
+                            href={`/incidents/${selected.incident_id}`}
+                            className="text-xs font-medium text-primary hover:underline"
+                          >
+                            View Incident →
+                          </Link>
                         </div>
-                        <Link
-                          href={`/incidents/${selected.incident_id}`}
-                          className="text-xs text-blue-600 hover:underline"
-                        >
-                          View Incident →
-                        </Link>
-                      </div>
 
-                      <p className="text-sm">{selected.expected_outcome}</p>
-                      <div className="text-xs text-[var(--text-muted)] space-y-1">
-                        <div>Risk Rationale: {selected.risk_rationale}</div>
-                        <div>Rollback Strategy: {selected.rollback_strategy}</div>
-                      </div>
-
-                      {selected.status === "PENDING_APPROVAL" && (
-                        <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
-                          <input
-                            type="text"
-                            value={decisionReason}
-                            onChange={(e) => setDecisionReason(e.target.value)}
-                            placeholder="Approval note or rejection reason..."
-                            className="w-full rounded border border-[var(--border-subtle)] bg-transparent px-3 py-1.5 text-sm"
-                          />
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={handleApprove}
-                              className="px-3.5 py-1.5 rounded bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-50"
-                            >
-                              Approve Proposal
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={handleReject}
-                              className="px-3.5 py-1.5 rounded bg-red-600 text-white text-xs font-medium hover:bg-red-700 disabled:opacity-50"
-                            >
-                              Reject Proposal
-                            </button>
+                        <p className="text-[13px] text-on-surface">{selected.expected_outcome}</p>
+                        <div className="text-xs text-text-secondary space-y-1 bg-canvas p-3 rounded-[10px] border border-outline-subtle">
+                          <div>
+                            <strong className="text-on-surface">Risk Rationale:</strong>{" "}
+                            {selected.risk_rationale}
+                          </div>
+                          <div>
+                            <strong className="text-on-surface">Rollback Strategy:</strong>{" "}
+                            {selected.rollback_strategy}
                           </div>
                         </div>
-                      )}
 
-                      {selected.status === "APPROVED" && (
-                        <div className="pt-3 border-t border-[var(--border-subtle)]">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={handleExecute}
-                            className="px-4 py-1.5 rounded bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50"
-                          >
-                            {busy ? "Executing..." : "Execute on Simulator"}
-                          </button>
-                        </div>
-                      )}
+                        {selected.status === "PENDING_APPROVAL" && (
+                          <div className="pt-3 border-t border-outline-subtle space-y-2.5">
+                            <input
+                              type="text"
+                              value={decisionReason}
+                              onChange={(e) => setDecisionReason(e.target.value)}
+                              placeholder="Approval note or rejection reason (required for reject)..."
+                              className="w-full rounded-[10px] border border-outline bg-canvas px-3 py-2 text-[13px]"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setConfirmAction("approve")}
+                                className="px-4 py-2 rounded-[10px] bg-healthy text-on-primary text-xs font-medium disabled:opacity-50"
+                              >
+                                Approve Proposal
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  if (!decisionReason.trim()) {
+                                    setError("Please enter a rejection reason before rejecting.");
+                                    return;
+                                  }
+                                  setConfirmAction("reject");
+                                }}
+                                className="px-4 py-2 rounded-[10px] bg-critical text-on-critical text-xs font-medium disabled:opacity-50"
+                              >
+                                Reject Proposal
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
-                      {(selected.status === "SUCCEEDED" ||
-                        selected.status === "VERIFICATION_FAILED") && (
-                        <div className="pt-3 border-t border-[var(--border-subtle)] flex gap-2">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={handleVerify}
-                            className="px-3.5 py-1.5 rounded bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50"
-                          >
-                            Verify Recovery
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={handleRollback}
-                            className="px-3.5 py-1.5 rounded border border-[var(--border-subtle)] text-xs font-medium"
-                          >
-                            Rollback Execution
-                          </button>
-                        </div>
-                      )}
-                    </section>
+                        {selected.status === "APPROVED" && (
+                          <div className="pt-3 border-t border-outline-subtle">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setConfirmAction("execute")}
+                              className="px-4 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover disabled:opacity-50"
+                            >
+                              {busy ? "Executing..." : "Execute on Simulator"}
+                            </button>
+                          </div>
+                        )}
 
-                    {selected.latest_verification && (
-                      <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <h3 className="font-semibold text-sm">Recovery Verification</h3>
-                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800">
-                            {selected.latest_verification.status}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[var(--text-muted)]">
-                          {selected.latest_verification.evaluation_summary}
-                        </p>
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-xs text-left">
-                            <thead className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
-                              <tr>
-                                <th className="py-1.5 pr-3">Metric</th>
-                                <th className="py-1.5 pr-3">Baseline</th>
-                                <th className="py-1.5 pr-3">Observed</th>
-                                <th className="py-1.5 pr-3">Threshold</th>
-                                <th className="py-1.5">Passed</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {selected.latest_verification.observations.map((obs) => (
-                                <tr key={obs.id} className="border-b border-[var(--border-subtle)] last:border-0">
-                                  <td className="py-1.5 pr-3 font-mono">{obs.metric_name}</td>
-                                  <td className="py-1.5 pr-3">{obs.baseline_value ?? "—"}</td>
-                                  <td className="py-1.5 pr-3">{obs.observed_value ?? "—"}</td>
-                                  <td className="py-1.5 pr-3">{obs.threshold}</td>
-                                  <td className="py-1.5 font-semibold">
-                                    {obs.passed ? "PASS" : "FAIL"}
-                                  </td>
+                        {(selected.status === "SUCCEEDED" ||
+                          selected.status === "VERIFICATION_FAILED") && (
+                          <div className="pt-3 border-t border-outline-subtle flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={handleVerify}
+                              className="px-4 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover disabled:opacity-50"
+                            >
+                              Verify Recovery
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setConfirmAction("rollback")}
+                              className="px-4 py-2 rounded-[10px] border border-outline bg-surface text-xs font-medium text-on-surface hover:bg-surface-secondary"
+                            >
+                              Rollback Execution
+                            </button>
+                          </div>
+                        )}
+                      </section>
+
+                      {selected.latest_verification && (
+                        <section className="bg-surface border border-outline rounded-2xl p-5 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <h3 className="text-[15px] font-semibold text-on-surface">
+                              Recovery Verification
+                            </h3>
+                            <StatusBadge status={selected.latest_verification.status} />
+                          </div>
+                          <p className="text-[13px] text-text-secondary">
+                            {selected.latest_verification.evaluation_summary}
+                          </p>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-xs text-left border-collapse">
+                              <thead>
+                                <tr className="bg-surface-secondary border-b border-outline">
+                                  <th className="px-3 py-2 font-medium text-text-secondary">
+                                    Metric
+                                  </th>
+                                  <th className="px-3 py-2 font-medium text-text-secondary text-right">
+                                    Baseline
+                                  </th>
+                                  <th className="px-3 py-2 font-medium text-text-secondary text-right">
+                                    Observed
+                                  </th>
+                                  <th className="px-3 py-2 font-medium text-text-secondary text-right">
+                                    Threshold
+                                  </th>
+                                  <th className="px-3 py-2 font-medium text-text-secondary text-right">
+                                    Result
+                                  </th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                              </thead>
+                              <tbody className="divide-y divide-outline-subtle">
+                                {selected.latest_verification.observations.map((obs) => (
+                                  <tr key={obs.id}>
+                                    <td className="px-3 py-2 font-mono">{obs.metric_name}</td>
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums">
+                                      {obs.baseline_value ?? "—"}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums">
+                                      {obs.observed_value ?? "—"}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums">
+                                      {obs.threshold}
+                                    </td>
+                                    <td className="px-3 py-2 text-right">
+                                      <StatusBadge status={obs.passed ? "OK" : "FAILED"} />
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </section>
+                      )}
+
+                      <section className="bg-surface border border-outline rounded-2xl p-5 space-y-2.5">
+                        <h3 className="text-[15px] font-semibold text-on-surface">
+                          Execution & Approval Timeline
+                        </h3>
+                        <div className="space-y-2 text-xs">
+                          {selected.events.map((ev) => (
+                            <div key={ev.id} className="border-l-2 border-primary pl-3 py-0.5">
+                              <span className="font-medium text-on-surface">{ev.event_type}</span> ·{" "}
+                              <span className="font-mono text-text-muted tabular-nums">
+                                {new Date(ev.created_at).toLocaleString()}
+                              </span>
+                              <div className="text-text-secondary">{ev.message}</div>
+                            </div>
+                          ))}
                         </div>
                       </section>
-                    )}
-
-                    <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-2">
-                      <h3 className="font-semibold text-sm">Execution & Approval Timeline</h3>
-                      <div className="space-y-1.5 text-xs">
-                        {selected.events.map((ev) => (
-                          <div key={ev.id} className="border-l-2 border-blue-500 pl-2.5">
-                            <span className="font-medium">{ev.event_type}</span> ·{" "}
-                            <span className="text-[var(--text-muted)]">
-                              {new Date(ev.created_at).toLocaleString()}
-                            </span>
-                            <div className="text-[var(--text-muted)]">{ev.message}</div>
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-                  </>
-                )}
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </>
         )}
+
+        <ConfirmationDialog
+          open={confirmAction !== null}
+          title={
+            confirmAction === "approve"
+              ? "Approve Remediation Proposal"
+              : confirmAction === "reject"
+              ? "Reject Remediation Proposal"
+              : confirmAction === "execute"
+              ? "Execute Remediation on Simulator"
+              : "Rollback Remediation Execution"
+          }
+          description={
+            selected
+              ? `Confirm ${confirmAction} for '${selected.action_name}' on '${selected.target_service}'.`
+              : ""
+          }
+          confirmLabel="Confirm"
+          tone={confirmAction === "reject" || confirmAction === "rollback" ? "critical" : "primary"}
+          onConfirm={executeConfirmedAction}
+          onCancel={() => setConfirmAction(null)}
+        />
       </div>
     </AppShell>
   );

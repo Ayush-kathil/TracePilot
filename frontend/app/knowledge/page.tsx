@@ -1,8 +1,17 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { Upload } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { StatusBadge } from "@/components/ui/Badge";
+import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { PageHeader } from "@/components/ui/PageHeader";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingSkeleton,
+  SignInPrompt,
+} from "@/components/ui/StateViews";
 import {
   api,
   ApiError,
@@ -21,16 +30,21 @@ export default function KnowledgeBasePage() {
 
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<KnowledgeSearchHitItem[]>([]);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadDocs = useCallback(async () => {
     if (!token) return;
+    setLoading(true);
     setError(null);
     try {
       const res = await api.listKnowledgeDocuments(token);
       setDocs(res.items);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load documents");
+    } finally {
+      setLoading(false);
     }
   }, [token]);
 
@@ -55,8 +69,10 @@ export default function KnowledgeBasePage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!token || !window.confirm("Delete this document from the knowledge base?")) return;
+  const confirmDelete = async () => {
+    const id = deleteTargetId;
+    setDeleteTargetId(null);
+    if (!token || !id) return;
     try {
       await api.deleteKnowledgeDocument(token, id);
       await loadDocs();
@@ -70,8 +86,7 @@ export default function KnowledgeBasePage() {
     if (!token || query.trim().length < 2) return;
     setError(null);
     try {
-      const res = await api.searchKnowledge(token, query.trim());
-      setHits(res);
+      setHits(await api.searchKnowledge(token, query.trim()));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Search failed");
     }
@@ -79,129 +94,149 @@ export default function KnowledgeBasePage() {
 
   return (
     <AppShell>
-      <div className="max-w-6xl mx-auto space-y-6">
-        <header className="border-b border-[var(--border-subtle)] pb-4">
-          <h1 className="text-2xl font-semibold tracking-tight">Knowledge Base (RAG)</h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Upload runbooks, architecture notes, and postmortems (.md, .txt, .pdf) for investigation retrieval
-          </p>
-        </header>
+      <div className="flex flex-col gap-5">
+        <PageHeader
+          title="Knowledge Base"
+          subtitle="Upload and index technical runbooks, architecture docs, and postmortems (.md, .txt, .pdf)."
+        />
 
         {!user ? (
-          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm">
-            Please{" "}
-            <Link href="/login" className="text-blue-600 hover:underline">
-              sign in
-            </Link>{" "}
-            to manage technical documentation.
-          </div>
+          <SignInPrompt feature="the Knowledge Base" />
         ) : (
           <>
-            {error && (
-              <div className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
-                {error}
-              </div>
-            )}
+            {error && <ErrorState message={error} onRetry={loadDocs} />}
 
-            <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-              <h2 className="font-semibold text-sm mb-3">Upload Documentation</h2>
+            <section className="bg-surface border border-outline rounded-2xl p-5 space-y-3">
+              <h2 className="text-[15px] font-semibold text-on-surface">Upload Documentation</h2>
               <form onSubmit={handleUpload} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <input
                   type="file"
                   accept=".md,.txt,.pdf"
                   required
                   onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                  className="text-xs border border-[var(--border-subtle)] rounded px-2 py-1.5"
+                  className="text-xs border border-outline rounded-[10px] bg-canvas px-2.5 py-2"
                 />
                 <input
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Document title (optional)"
-                  className="rounded border border-[var(--border-subtle)] bg-transparent px-3 py-1.5 text-sm"
+                  className="rounded-[10px] border border-outline bg-canvas px-3 py-2 text-[13px]"
                 />
                 <input
                   type="text"
                   value={serviceName}
                   onChange={(e) => setServiceName(e.target.value)}
                   placeholder="Service (* for global)"
-                  className="rounded border border-[var(--border-subtle)] bg-transparent px-3 py-1.5 text-sm"
+                  className="rounded-[10px] border border-outline bg-canvas px-3 py-2 text-[13px] font-mono"
                 />
                 <button
                   type="submit"
                   disabled={uploading || !file}
-                  className="rounded bg-blue-600 text-white text-sm font-medium px-4 py-1.5 hover:bg-blue-700 disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-2 rounded-[10px] bg-primary text-on-primary text-xs font-medium px-4 py-2 hover:bg-primary-hover disabled:opacity-50"
                 >
+                  <Upload className="w-3.5 h-3.5" />
                   {uploading ? "Indexing..." : "Upload & Index"}
                 </button>
               </form>
             </section>
 
-            <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-              <h2 className="font-semibold text-sm">Semantic Search Test</h2>
-              <form onSubmit={handleSearch} className="flex gap-2">
+            <section className="bg-surface border border-outline rounded-2xl p-5 space-y-3">
+              <h2 className="text-[15px] font-semibold text-on-surface">Semantic Search</h2>
+              <form onSubmit={handleSearch} className="flex flex-wrap gap-2">
                 <input
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search runbooks (e.g. database connection pool timeout)..."
-                  className="flex-1 rounded border border-[var(--border-subtle)] bg-transparent px-3 py-1.5 text-sm"
+                  className="flex-1 min-w-[220px] rounded-[10px] border border-outline bg-canvas px-3 py-2 text-[13px]"
                 />
                 <button
                   type="submit"
-                  className="rounded bg-slate-800 text-white text-sm font-medium px-4 py-1.5"
+                  className="rounded-[10px] bg-on-surface text-surface text-xs font-medium px-4 py-2"
                 >
-                  Search
+                  Search Chunks
                 </button>
               </form>
               {hits.length > 0 && (
                 <div className="space-y-2 text-xs">
                   {hits.map((h) => (
-                    <div key={h.chunk_id} className="p-3 rounded border border-[var(--border-subtle)]">
-                      <div className="flex justify-between font-medium">
+                    <div
+                      key={h.chunk_id}
+                      className="p-3 rounded-[10px] border border-outline-subtle space-y-1"
+                    >
+                      <div className="flex justify-between font-medium text-on-surface">
                         <span>
-                          {h.document_title} ({h.filename}) · Service: {h.service_name}
+                          {h.document_title} (<span className="font-mono">{h.filename}</span>) ·{" "}
+                          <span className="font-mono">{h.service_name}</span>
                         </span>
-                        <span className="font-mono">score {h.score}</span>
+                        <span className="font-mono text-text-muted tabular-nums">
+                          score {h.score}
+                        </span>
                       </div>
-                      <p className="mt-1 text-[var(--text-muted)]">{h.content}</p>
+                      <p className="text-text-secondary">{h.content}</p>
                     </div>
                   ))}
                 </div>
               )}
             </section>
 
-            <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-x-auto">
-              <div className="px-4 py-3 border-b border-[var(--border-subtle)] font-semibold text-sm">
-                Indexed Documents ({docs.length})
-              </div>
-              {docs.length === 0 ? (
-                <p className="p-4 text-sm text-[var(--text-muted)]">No documents uploaded yet.</p>
-              ) : (
-                <table className="w-full text-sm text-left">
-                  <thead className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
-                    <tr>
-                      <th className="py-2 px-3">Title</th>
-                      <th className="py-2 px-3">Filename</th>
-                      <th className="py-2 px-3">Service</th>
-                      <th className="py-2 px-3">Chunks</th>
-                      <th className="py-2 px-3">Status</th>
-                      <th className="py-2 px-3">Actions</th>
+            {loading ? (
+              <LoadingSkeleton rows={4} />
+            ) : docs.length === 0 ? (
+              <EmptyState
+                title="No documents indexed yet"
+                description="Upload a Markdown, TXT, or PDF runbook above to enable RAG retrieval during investigations."
+              />
+            ) : (
+              <section className="bg-surface border border-outline rounded-2xl overflow-x-auto">
+                <div className="px-4 py-3 border-b border-outline-subtle text-[13px] font-semibold text-on-surface">
+                  Indexed Documents ({docs.length})
+                </div>
+                <table className="w-full min-w-[640px] text-left border-collapse">
+                  <thead>
+                    <tr className="bg-surface-secondary border-b border-outline">
+                      <th className="px-4 py-2.5 text-xs font-medium text-text-secondary">Title</th>
+                      <th className="px-4 py-2.5 text-xs font-medium text-text-secondary">
+                        Filename
+                      </th>
+                      <th className="px-4 py-2.5 text-xs font-medium text-text-secondary">
+                        Service
+                      </th>
+                      <th className="px-4 py-2.5 text-xs font-medium text-text-secondary text-right">
+                        Chunks
+                      </th>
+                      <th className="px-4 py-2.5 text-xs font-medium text-text-secondary">
+                        Status
+                      </th>
+                      <th className="px-4 py-2.5 text-xs font-medium text-text-secondary text-right">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                  <tbody className="divide-y divide-outline-subtle">
                     {docs.map((d) => (
-                      <tr key={d.id}>
-                        <td className="py-2 px-3 font-medium">{d.title}</td>
-                        <td className="py-2 px-3 font-mono text-xs">{d.filename}</td>
-                        <td className="py-2 px-3">{d.service_name}</td>
-                        <td className="py-2 px-3">{d.chunk_count}</td>
-                        <td className="py-2 px-3">{d.status}</td>
-                        <td className="py-2 px-3">
+                      <tr key={d.id} className="hover:bg-canvas transition-colors duration-150">
+                        <td className="px-4 py-3 text-[13px] font-medium text-on-surface">
+                          {d.title}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-text-secondary">
+                          {d.filename}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-text-secondary">
+                          {d.service_name}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
+                          {d.chunk_count}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={d.status} />
+                        </td>
+                        <td className="px-4 py-3 text-right">
                           <button
                             type="button"
-                            onClick={() => handleDelete(d.id)}
-                            className="text-xs text-red-600 hover:underline"
+                            onClick={() => setDeleteTargetId(d.id)}
+                            className="text-xs font-medium text-critical hover:underline"
                           >
                             Delete
                           </button>
@@ -210,10 +245,20 @@ export default function KnowledgeBasePage() {
                     ))}
                   </tbody>
                 </table>
-              )}
-            </section>
+              </section>
+            )}
           </>
         )}
+
+        <ConfirmationDialog
+          open={deleteTargetId !== null}
+          title="Delete Knowledge Document"
+          description="This will remove the document and all indexed chunks from the knowledge base."
+          confirmLabel="Delete Document"
+          tone="critical"
+          onConfirm={confirmDelete}
+          onCancel={() => setDeleteTargetId(null)}
+        />
       </div>
     </AppShell>
   );
