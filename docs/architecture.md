@@ -28,7 +28,34 @@ flowchart LR
     Backend -->|"/metrics + OTel"| OBS["Prometheus / OTel"]
 ```
 
+## 3. Phase 2 Telemetry & Observability Pipeline
+
+```text
+Synthetic Microservices (api-gateway, user-service, payment-service, database-service)
+        │
+        ▼ (HTTP / Ingestion API — never direct DB inserts)
+Validation & Batch Limits (MAX_PAYLOAD_BYTES, MAX_INGEST_BATCH_SIZE)
+        │
+        ▼
+UTC Normalization & Span Duration Calculation
+        │
+        ▼
+Recursive Sensitive Data Redaction (keys, Bearer tokens, DB DSNs, API keys)
+        │
+        ▼
+SQLTelemetryStore (PostgreSQL / SQLite with composite indexes + retention)
+        │
+        ▼
+Bounded Query APIs & Next.js Explorers (Logs, Metrics, Trace Waterfall)
+```
+
+### OpenTelemetry Support
+- FastAPI is instrumented via `FastAPIInstrumentor` (`app/core/otel.py`) with `TracerProvider` and W3C trace context propagation.
+- `structlog` automatically enriches application logs with active `trace_id` and `span_id`.
+- Note: External OTLP collector export (`OTEL_EXPORTER_OTLP_ENDPOINT`) is configurable; in local native mode without a collector, spans are recorded in-process and ingested traces use `POST /api/v1/telemetry/traces`.
+
 ## 2. Core Architectural Principles (Refined)
+
 
 1. **PostgreSQL-First Bounded Telemetry Storage**:
    - PostgreSQL (with `aiosqlite` fallback for Docker-free local development) stores users, roles, services, incidents, detection results, investigation records, and bounded telemetry.
