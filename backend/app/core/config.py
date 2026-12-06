@@ -54,11 +54,19 @@ class Settings(BaseSettings):
     detection_enabled: bool = True
     detection_interval_seconds: int = Field(default=30, ge=5, le=3600)
 
-    # Optional LLM Provider
-    llm_provider: Literal["none", "gemini", "openai", "anthropic"] = "none"
+    # Optional LLM Provider & Investigation Bounds
+    llm_provider: Literal["none", "deterministic", "ollama", "gemini", "openai", "anthropic"] = (
+        "none"
+    )
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.1"
+    external_llm_model: str = ""
     gemini_api_key: str = ""
     openai_api_key: str = ""
     anthropic_api_key: str = ""
+    investigation_timeout_seconds: int = Field(default=45, ge=5, le=300)
+    investigation_max_steps: int = Field(default=12, ge=3, le=30)
+    investigation_max_llm_calls: int = Field(default=2, ge=1, le=5)
 
     @field_validator("secret_key")
     @classmethod
