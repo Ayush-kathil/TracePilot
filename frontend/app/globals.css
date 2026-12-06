@@ -1,23 +1,69 @@
 @import "tailwindcss";
 
-:root {
-  --bg-primary: #f8fafc;
-  --bg-surface: #ffffff;
-  --text-primary: #0f172a;
-  --text-muted: #475569;
-  --border-subtle: #e2e8f0;
-}
+@theme {
+  --color-canvas: #F5F7FA;
+  --color-on-canvas: #172033;
+  --color-surface: #FFFFFF;
+  --color-on-surface: #172033;
+  --color-surface-secondary: #F0F3F7;
+  --color-on-surface-secondary: #172033;
+  --color-text-secondary: #525D70;
+  --color-text-muted: #687386;
 
-.dark {
-  --bg-primary: #0b1120;
-  --bg-surface: #111827;
-  --text-primary: #f1f5f9;
-  --text-muted: #94a3b8;
-  --border-subtle: #1e293b;
+  --color-primary: #4257D6;
+  --color-on-primary: #FFFFFF;
+  --color-primary-hover: #3448BF;
+  --color-primary-container: #EEF0FF;
+  --color-on-primary-container: #2334A8;
+
+  --color-outline: #E5E9F0;
+  --color-outline-subtle: #EDF0F4;
+
+  --color-critical: #DC3545;
+  --color-on-critical: #FFFFFF;
+  --color-critical-container: #FFF0F1;
+  --color-on-critical-container: #9E1C2A;
+
+  --color-high: #E66A32;
+  --color-on-high: #172033;
+  --color-high-container: #FFF3EB;
+  --color-on-high-container: #9A3412;
+
+  --color-medium: #D49A26;
+  --color-on-medium: #172033;
+  --color-medium-container: #FFF8E7;
+  --color-on-medium-container: #7A5108;
+
+  --color-low: #3186CC;
+  --color-on-low: #121929;
+  --color-low-container: #EDF6FF;
+  --color-on-low-container: #1B5587;
+
+  --color-healthy: #24966B;
+  --color-on-healthy: #151D2F;
+  --color-healthy-container: #EAF8F1;
+  --color-on-healthy-container: #146345;
+
+  --color-neutral: #64748B;
+  --color-on-neutral: #FFFFFF;
+  --color-neutral-container: #F0F3F7;
+  --color-on-neutral-container: #334155;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 body {
-  background-color: var(--bg-primary);
-  color: var(--text-primary);
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--color-canvas);
+  color: var(--color-on-canvas);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
