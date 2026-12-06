@@ -14,6 +14,16 @@ from app.investigation.models import (
 from app.models.audit import AuditLog
 from app.models.service import Service
 from app.models.user import Role, User, UserRole
+from app.remediation.models import (
+    RecoveryObservation,
+    RecoveryVerification,
+    RemediationApproval,
+    RemediationExecution,
+    RemediationExecutionEvent,
+    RemediationPolicy,
+    RemediationProposal,
+    RemediationRollback,
+)
 from app.telemetry.models import MetricPoint, TelemetryEvent, TraceSpan
 
 __all__ = [
@@ -33,6 +43,14 @@ __all__ = [
     "KnowledgeChunk",
     "KnowledgeDocument",
     "MetricPoint",
+    "RecoveryObservation",
+    "RecoveryVerification",
+    "RemediationApproval",
+    "RemediationExecution",
+    "RemediationExecutionEvent",
+    "RemediationPolicy",
+    "RemediationProposal",
+    "RemediationRollback",
     "Role",
     "Service",
     "TelemetryEvent",
