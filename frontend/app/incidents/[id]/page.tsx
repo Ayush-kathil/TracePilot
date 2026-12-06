@@ -4,6 +4,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { SeverityBadge, SimulatedBadge, StatusBadge } from "@/components/ui/Badge";
+import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { ErrorState, LoadingSkeleton, SignInPrompt } from "@/components/ui/StateViews";
 import {
   api,
   ApiError,
@@ -22,10 +25,11 @@ export default function IncidentDetailPage() {
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
   const [investigations, setInvestigations] = useState<InvestigationSummary[]>([]);
   const [remediations, setRemediations] = useState<RemediationProposalSummary[]>([]);
-  const [investigating, setInvestigating] = useState(false);
-  const [proposing, setProposing] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [resolutionText, setResolutionText] = useState("");
+  const [investigating, setInvestigating] = useState(false);
+  const [proposing, setProposing] = useState(false);
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,23 +88,18 @@ export default function IncidentDetailPage() {
   const handleAcknowledge = async () => {
     if (!token || !incident) return;
     try {
-      const updated = await api.acknowledgeIncident(token, incident.id);
-      setIncident(updated);
+      setIncident(await api.acknowledgeIncident(token, incident.id));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Acknowledge failed");
     }
   };
 
-  const handleInvestigate = async () => {
+  const handleInvestigateStatus = async () => {
     if (!token || !incident) return;
     try {
-      const updated = await api.updateIncidentStatus(
-        token,
-        incident.id,
-        "INVESTIGATING",
-        "Started investigation"
+      setIncident(
+        await api.updateIncidentStatus(token, incident.id, "INVESTIGATING", "Started investigation")
       );
-      setIncident(updated);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Status update failed");
     }
@@ -110,20 +109,18 @@ export default function IncidentDetailPage() {
     e.preventDefault();
     if (!token || !incident || resolutionText.trim().length < 5) return;
     try {
-      const updated = await api.resolveIncident(token, incident.id, resolutionText.trim());
-      setIncident(updated);
+      setIncident(await api.resolveIncident(token, incident.id, resolutionText.trim()));
       setResolutionText("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Resolve failed");
     }
   };
 
-  const handleClose = async () => {
+  const handleCloseConfirmed = async () => {
+    setConfirmCloseOpen(false);
     if (!token || !incident) return;
-    if (!window.confirm("Permanently close this incident?")) return;
     try {
-      const updated = await api.closeIncident(token, incident.id);
-      setIncident(updated);
+      setIncident(await api.closeIncident(token, incident.id));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Close failed");
     }
@@ -143,258 +140,284 @@ export default function IncidentDetailPage() {
 
   return (
     <AppShell>
-      <div className="max-w-6xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <Link href="/incidents" className="text-sm text-blue-600 hover:underline">
-            ← Back to Incident Management
+      <div className="flex flex-col gap-5">
+        <div>
+          <Link href="/incidents" className="text-xs font-medium text-primary hover:underline">
+            ← Back to Incidents
           </Link>
         </div>
 
         {!user ? (
-          <p className="text-sm">
-            Please{" "}
-            <Link href="/login" className="text-blue-600 hover:underline">
-              sign in
-            </Link>{" "}
-            to view incident details.
-          </p>
-        ) : error ? (
-          <div className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        ) : loading || !incident ? (
-          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center text-sm text-[var(--text-muted)]">
-            Loading incident details...
-          </div>
+          <SignInPrompt feature="Incident Details" />
         ) : (
           <>
-            <header className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h1 className="text-xl font-semibold">{incident.title}</h1>
-                  <p className="text-xs text-[var(--text-muted)] font-mono mt-1">
-                    ID: {incident.id} · Service: {incident.service_name} · Signal:{" "}
-                    {incident.signal_name}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  <span className="px-2.5 py-1 rounded bg-slate-200 dark:bg-slate-800">
-                    {incident.severity}
-                  </span>
-                  <span className="px-2.5 py-1 rounded bg-blue-100 text-blue-800">
-                    {incident.status}
-                  </span>
-                </div>
-              </div>
-              <p className="text-sm text-[var(--text-muted)]">{incident.description}</p>
+            {error && <ErrorState message={error} onRetry={loadDetail} />}
 
-              {/* Lifecycle Action Controls */}
-              <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={handleStartInvestigation}
-                  disabled={investigating}
-                  className="px-3 py-1.5 rounded-md bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  {investigating ? "Investigating..." : "Investigate Incident"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleProposeRemediation}
-                  disabled={proposing}
-                  className="px-3 py-1.5 rounded-md bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 disabled:opacity-50"
-                >
-                  {proposing ? "Generating Proposal..." : "Propose Remediation"}
-                </button>
-                {incident.status === "OPEN" && (
-                  <button
-                    type="button"
-                    onClick={handleAcknowledge}
-                    className="px-3 py-1.5 rounded-md bg-blue-600 text-white text-xs font-medium hover:bg-blue-700"
-                  >
-                    Acknowledge
-                  </button>
-                )}
-                {(incident.status === "OPEN" || incident.status === "ACKNOWLEDGED") && (
-                  <button
-                    type="button"
-                    onClick={handleInvestigate}
-                    className="px-3 py-1.5 rounded-md border border-[var(--border-subtle)] text-xs font-medium"
-                  >
-                    Start Investigating
-                  </button>
-                )}
-                {incident.status === "RESOLVED" && (
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    className="px-3 py-1.5 rounded-md bg-slate-800 text-white text-xs font-medium"
-                  >
-                    Close Incident
-                  </button>
-                )}
-              </div>
+            {loading || !incident ? (
+              <LoadingSkeleton rows={6} />
+            ) : (
+              <>
+                <header className="bg-surface border border-outline rounded-2xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h1 className="text-xl font-semibold text-on-surface">{incident.title}</h1>
+                      <p className="text-xs text-text-muted font-mono mt-1">
+                        ID: {incident.id} · Service: {incident.service_name} · Signal:{" "}
+                        {incident.signal_name}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {incident.is_simulated && <SimulatedBadge />}
+                      <SeverityBadge severity={incident.severity} />
+                      <StatusBadge status={incident.status} />
+                    </div>
+                  </div>
 
-              {incident.status !== "RESOLVED" && incident.status !== "CLOSED" && (
-                <form onSubmit={handleResolve} className="pt-3 flex flex-wrap gap-2">
-                  <input
-                    type="text"
-                    required
-                    minLength={5}
-                    value={resolutionText}
-                    onChange={(e) => setResolutionText(e.target.value)}
-                    placeholder="Resolution summary (required to resolve)..."
-                    className="flex-1 min-w-[240px] rounded-md border border-[var(--border-subtle)] bg-transparent px-3 py-1.5 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3 py-1.5 rounded-md bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700"
-                  >
-                    Resolve Incident
-                  </button>
-                </form>
-              )}
-            </header>
+                  {incident.description && (
+                    <p className="text-[13px] text-text-secondary">{incident.description}</p>
+                  )}
 
-            <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-              <h2 className="font-semibold text-sm mb-3">
-                Investigations ({investigations.length})
-              </h2>
-              {investigations.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">
-                  No investigations run yet. Click &ldquo;Investigate Incident&rdquo; above to launch the bounded RCA workflow.
-                </p>
-              ) : (
-                <div className="space-y-2 text-xs">
-                  {investigations.map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="p-3 rounded border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2"
+                  <div className="pt-3 border-t border-outline-subtle flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleStartInvestigation}
+                      disabled={investigating}
+                      className="px-3.5 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover disabled:opacity-50"
                     >
-                      <div>
-                        <span className="font-semibold">{inv.status}</span> · {inv.mode} ·{" "}
-                        {inv.summary || "Pending summary"}
-                      </div>
-                      <Link
-                        href={`/investigation?id=${encodeURIComponent(inv.id)}`}
-                        className="text-blue-600 hover:underline font-medium"
+                      {investigating ? "Investigating..." : "Investigate Incident"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleProposeRemediation}
+                      disabled={proposing}
+                      className="px-3.5 py-2 rounded-[10px] border border-outline bg-surface text-xs font-medium text-on-surface hover:bg-surface-secondary disabled:opacity-50"
+                    >
+                      {proposing ? "Generating Proposal..." : "Propose Remediation"}
+                    </button>
+                    {incident.status === "OPEN" && (
+                      <button
+                        type="button"
+                        onClick={handleAcknowledge}
+                        className="px-3.5 py-2 rounded-[10px] border border-outline bg-surface text-xs font-medium text-on-surface hover:bg-surface-secondary"
                       >
-                        Open Workspace →
-                      </Link>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-              <h2 className="font-semibold text-sm mb-3">
-                Remediation Proposals ({remediations.length})
-              </h2>
-              {remediations.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">
-                  No remediation proposals yet. Click &ldquo;Propose Remediation&rdquo; above.
-                </p>
-              ) : (
-                <div className="space-y-2 text-xs">
-                  {remediations.map((rem) => (
-                    <div
-                      key={rem.id}
-                      className="p-3 rounded border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div>
-                        <span className="font-semibold">{rem.action_name}</span> · {rem.status} ·
-                        Risk: {rem.risk_category} ({rem.risk_score})
-                      </div>
-                      <Link
-                        href={`/approvals?id=${encodeURIComponent(rem.id)}`}
-                        className="text-blue-600 hover:underline font-medium"
+                        Acknowledge Incident
+                      </button>
+                    )}
+                    {(incident.status === "OPEN" || incident.status === "ACKNOWLEDGED") && (
+                      <button
+                        type="button"
+                        onClick={handleInvestigateStatus}
+                        className="px-3.5 py-2 rounded-[10px] border border-outline bg-surface text-xs font-medium text-on-surface hover:bg-surface-secondary"
                       >
-                        Open Approval Centre →
-                      </Link>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+                        Mark Investigating
+                      </button>
+                    )}
+                    {incident.status === "RESOLVED" && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCloseOpen(true)}
+                        className="px-3.5 py-2 rounded-[10px] bg-on-surface text-surface text-xs font-medium"
+                      >
+                        Close Incident
+                      </button>
+                    )}
+                  </div>
 
-            <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-              <h2 className="font-semibold text-sm mb-3">
-                Correlated Anomalies ({incident.anomalies.length})
-              </h2>
-              {incident.anomalies.length === 0 ? (
-                <p className="text-sm text-[var(--text-muted)]">No anomalies linked.</p>
-              ) : (
-                <div className="space-y-2 text-xs">
-                  {incident.anomalies.map((a) => (
-                    <div
-                      key={a.id}
-                      className="p-3 rounded border border-[var(--border-subtle)] space-y-1"
-                    >
-                      <div className="flex justify-between font-medium">
-                        <span>
-                          {a.detector_type} · {a.metric_name}
-                        </span>
-                        <span>
-                          Observed {a.observed_value} vs Expected {a.expected_value} ({a.severity})
-                        </span>
-                      </div>
-                      <p className="text-[var(--text-muted)]">{a.confidence_rationale}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+                  {incident.status !== "RESOLVED" && incident.status !== "CLOSED" && (
+                    <form onSubmit={handleResolve} className="pt-3 flex flex-wrap gap-2">
+                      <input
+                        type="text"
+                        required
+                        minLength={5}
+                        value={resolutionText}
+                        onChange={(e) => setResolutionText(e.target.value)}
+                        placeholder="Resolution summary (required to resolve)..."
+                        className="flex-1 min-w-[240px] rounded-[10px] border border-outline bg-canvas px-3 py-2 text-[13px]"
+                      />
+                      <button
+                        type="submit"
+                        className="px-3.5 py-2 rounded-[10px] bg-healthy text-on-primary text-xs font-medium"
+                      >
+                        Resolve Incident
+                      </button>
+                    </form>
+                  )}
+                </header>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-                <h2 className="font-semibold text-sm">Investigation Notes</h2>
-                <form onSubmit={handleAddNote} className="flex gap-2">
-                  <input
-                    type="text"
-                    value={noteText}
-                    onChange={(e) => setNoteText(e.target.value)}
-                    placeholder="Add investigation note..."
-                    className="flex-1 rounded-md border border-[var(--border-subtle)] bg-transparent px-3 py-1.5 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3 py-1.5 rounded-md bg-blue-600 text-white text-xs font-medium"
-                  >
-                    Add Note
-                  </button>
-                </form>
-                <div className="space-y-2 text-xs">
-                  {incident.notes.map((n) => (
-                    <div key={n.id} className="p-2.5 rounded border border-[var(--border-subtle)]">
-                      <div className="font-medium">
-                        {n.author_email} · {new Date(n.created_at).toLocaleString()}
+                {/* Investigations & Remediation Proposals */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <section className="bg-surface border border-outline rounded-2xl p-4 space-y-3">
+                    <h2 className="text-[15px] font-semibold text-on-surface">
+                      Investigations ({investigations.length})
+                    </h2>
+                    {investigations.length === 0 ? (
+                      <p className="text-xs text-text-secondary">
+                        No investigations run yet. Click Investigate Incident above.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 text-xs">
+                        {investigations.map((inv) => (
+                          <div
+                            key={inv.id}
+                            className="p-3 rounded-[10px] border border-outline-subtle flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <StatusBadge status={inv.status} />
+                                <span className="font-mono text-text-muted">{inv.mode}</span>
+                              </div>
+                              <p className="mt-1 text-text-secondary truncate">
+                                {inv.summary || inv.id}
+                              </p>
+                            </div>
+                            <Link
+                              href={`/investigation?id=${encodeURIComponent(inv.id)}`}
+                              className="text-primary hover:underline font-medium shrink-0"
+                            >
+                              Workspace →
+                            </Link>
+                          </div>
+                        ))}
                       </div>
-                      <p className="mt-1">{n.content}</p>
-                    </div>
-                  ))}
-                </div>
-              </section>
+                    )}
+                  </section>
 
-              <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-                <h2 className="font-semibold text-sm">Incident Timeline</h2>
-                <div className="space-y-2 text-xs">
-                  {incident.events.map((ev) => (
-                    <div key={ev.id} className="p-2.5 rounded border border-[var(--border-subtle)]">
-                      <div className="flex justify-between font-medium">
-                        <span>{ev.event_type}</span>
-                        <span className="text-[var(--text-muted)]">
-                          {new Date(ev.created_at).toLocaleString()}
-                        </span>
+                  <section className="bg-surface border border-outline rounded-2xl p-4 space-y-3">
+                    <h2 className="text-[15px] font-semibold text-on-surface">
+                      Remediation Proposals ({remediations.length})
+                    </h2>
+                    {remediations.length === 0 ? (
+                      <p className="text-xs text-text-secondary">
+                        No remediation proposals yet. Click Propose Remediation above.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 text-xs">
+                        {remediations.map((rem) => (
+                          <div
+                            key={rem.id}
+                            className="p-3 rounded-[10px] border border-outline-subtle flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-semibold">{rem.action_name}</span>
+                                <StatusBadge status={rem.status} />
+                              </div>
+                              <p className="mt-1 text-text-secondary">
+                                Risk: {rem.risk_category} ({rem.risk_score})
+                              </p>
+                            </div>
+                            <Link
+                              href={`/approvals?id=${encodeURIComponent(rem.id)}`}
+                              className="text-primary hover:underline font-medium shrink-0"
+                            >
+                              Approvals →
+                            </Link>
+                          </div>
+                        ))}
                       </div>
-                      <p className="mt-1 text-[var(--text-muted)]">{ev.message}</p>
-                    </div>
-                  ))}
+                    )}
+                  </section>
                 </div>
-              </section>
-            </div>
+
+                {/* Correlated Anomalies */}
+                <section className="bg-surface border border-outline rounded-2xl p-4 space-y-3">
+                  <h2 className="text-[15px] font-semibold text-on-surface">
+                    Correlated Anomalies ({incident.anomalies.length})
+                  </h2>
+                  {incident.anomalies.length === 0 ? (
+                    <p className="text-xs text-text-secondary">No anomalies linked.</p>
+                  ) : (
+                    <div className="space-y-2 text-xs">
+                      {incident.anomalies.map((a) => (
+                        <div
+                          key={a.id}
+                          className="p-3 rounded-[10px] border border-outline-subtle space-y-1"
+                        >
+                          <div className="flex flex-wrap justify-between gap-2 font-medium">
+                            <span className="font-mono">
+                              {a.detector_type} · {a.metric_name}
+                            </span>
+                            <span className="font-mono tabular-nums">
+                              Observed {a.observed_value} vs Expected {a.expected_value}
+                            </span>
+                          </div>
+                          <p className="text-text-secondary">{a.confidence_rationale}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Notes + Timeline */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <section className="bg-surface border border-outline rounded-2xl p-4 space-y-3">
+                    <h2 className="text-[15px] font-semibold text-on-surface">
+                      Investigation Notes
+                    </h2>
+                    <form onSubmit={handleAddNote} className="flex gap-2">
+                      <input
+                        type="text"
+                        value={noteText}
+                        onChange={(e) => setNoteText(e.target.value)}
+                        placeholder="Add investigation note..."
+                        className="flex-1 rounded-[10px] border border-outline bg-canvas px-3 py-1.5 text-[13px]"
+                      />
+                      <button
+                        type="submit"
+                        className="px-3.5 py-1.5 rounded-[10px] bg-primary text-on-primary text-xs font-medium"
+                      >
+                        Add Note
+                      </button>
+                    </form>
+                    <div className="space-y-2 text-xs">
+                      {incident.notes.map((n) => (
+                        <div key={n.id} className="p-3 rounded-[10px] border border-outline-subtle">
+                          <div className="font-medium text-on-surface">
+                            {n.author_email} ·{" "}
+                            <span className="font-mono text-text-muted">
+                              {new Date(n.created_at).toLocaleString()}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-text-secondary">{n.content}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="bg-surface border border-outline rounded-2xl p-4 space-y-3">
+                    <h2 className="text-[15px] font-semibold text-on-surface">Incident Timeline</h2>
+                    <div className="space-y-2 text-xs">
+                      {incident.events.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="border-l-2 border-primary pl-3 py-0.5 space-y-0.5"
+                        >
+                          <div className="flex justify-between font-medium">
+                            <span>{ev.event_type}</span>
+                            <span className="font-mono text-text-muted tabular-nums">
+                              {new Date(ev.created_at).toLocaleString()}
+                            </span>
+                          </div>
+                          <p className="text-text-secondary">{ev.message}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                </div>
+              </>
+            )}
           </>
         )}
+
+        <ConfirmationDialog
+          open={confirmCloseOpen}
+          title="Close Incident Permanently"
+          description="Closing this incident marks its lifecycle as terminal. Are you sure?"
+          confirmLabel="Close Incident"
+          tone="critical"
+          onConfirm={handleCloseConfirmed}
+          onCancel={() => setConfirmCloseOpen(false)}
+        />
       </div>
     </AppShell>
   );

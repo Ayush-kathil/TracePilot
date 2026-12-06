@@ -402,6 +402,35 @@ export interface RemediationEventItem {
   created_at: string;
 }
 
+export interface DetectionRuleItem {
+  id: string;
+  name: string;
+  service_name: string;
+  metric_name: string;
+  detector_type: string;
+  enabled: boolean;
+  warning_threshold: number | null;
+  critical_threshold: number | null;
+  z_score_threshold: number;
+  mad_threshold: number;
+  ewma_alpha: number;
+  ewma_sigma_limit: number;
+  window_size: number;
+  min_samples: number;
+  cooldown_seconds: number;
+}
+
+export interface RemediationPolicyItem {
+  id: string;
+  name: string;
+  action_name: string;
+  enabled: boolean;
+  require_approval: boolean;
+  prevent_self_approval: boolean;
+  allowed_roles: string[];
+  max_executions_per_hour: number;
+}
+
 export interface RemediationProposalSummary {
   id: string;
   incident_id: string;
@@ -756,6 +785,32 @@ export const api = {
   rollbackRemediation: (token: string, id: string) =>
     request<Record<string, unknown>>(
       `/api/v1/remediations/${encodeURIComponent(id)}/rollback`,
+      { method: "POST" },
+      token
+    ),
+  listDetectionRules: (token: string) =>
+    request<DetectionRuleItem[]>("/api/v1/detection/rules", {}, token),
+  updateDetectionRule: (token: string, id: string, enabled: boolean) =>
+    request<DetectionRuleItem>(
+      `/api/v1/detection/rules/${encodeURIComponent(id)}`,
+      { method: "PUT", body: JSON.stringify({ enabled }) },
+      token
+    ),
+  listRemediationPolicies: (token: string) =>
+    request<RemediationPolicyItem[]>("/api/v1/remediation/policies", {}, token),
+  updateRemediationPolicy: (
+    token: string,
+    id: string,
+    updates: { enabled?: boolean; require_approval?: boolean; prevent_self_approval?: boolean }
+  ) =>
+    request<RemediationPolicyItem>(
+      `/api/v1/remediation/policies/${encodeURIComponent(id)}`,
+      { method: "PUT", body: JSON.stringify(updates) },
+      token
+    ),
+  purgeRetention: (token: string, retentionHours: number) =>
+    request<{ deleted_logs: number; deleted_metrics: number; deleted_spans: number; retention_hours: number }>(
+      `/api/v1/telemetry/retention/purge${buildQuery({ retention_hours: retentionHours })}`,
       { method: "POST" },
       token
     ),
