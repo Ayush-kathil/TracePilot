@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     otel_enabled: bool = True
     otel_exporter_otlp_endpoint: str = ""
 
+    # Anomaly Detection
+    detection_enabled: bool = True
+    detection_interval_seconds: int = Field(default=30, ge=5, le=3600)
+
     # Optional LLM Provider
     llm_provider: Literal["none", "gemini", "openai", "anthropic"] = "none"
     gemini_api_key: str = ""

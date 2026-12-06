@@ -17,6 +17,8 @@ from app.core.logging import configure_logging, get_logger
 from app.core.otel import configure_otel
 from app.db.base import Base
 from app.db.session import get_engine, get_session_factory
+from app.detection.defaults import ensure_default_detection_rules
+from app.detection.scheduler import detection_scheduler
 from app.services.seed import ensure_default_roles
 
 logger = get_logger(__name__)
@@ -38,10 +40,15 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     factory = get_session_factory()
     async with factory() as session:
         await ensure_default_roles(session)
+        await ensure_default_detection_rules(session)
         await session.commit()
+
+    if settings.detection_enabled and settings.app_env != "test":
+        detection_scheduler.start(settings.detection_interval_seconds)
 
     logger.info("tracepilot_started", environment=settings.app_env)
     yield
+    await detection_scheduler.stop()
     await engine.dispose()
     logger.info("tracepilot_stopped")
 
