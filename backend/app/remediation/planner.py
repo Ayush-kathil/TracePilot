@@ -40,7 +40,8 @@ def _select_action_for_signal(
             "RESTART_SERVICE",
             affected_component,
             {"grace_period_seconds": 5},
-            f"Restart simulated '{affected_component}' to clear stalled workers and normalize latency.",
+            f"Restart simulated '{affected_component}' to clear stalled workers and normalize "
+            "latency.",
         )
     if signal_name == "error_rate":
         return (
@@ -139,9 +140,8 @@ async def generate_remediation_proposal(
             affected_component=requested_service or affected_component,
             confidence_category=confidence_category,
         )
-        cleaned_params = validate_action_parameters(
-            action_name, parameters if parameters is not None and parameters != {} else default_params
-        )
+        selected_params = parameters if parameters is not None and parameters != {} else default_params
+        cleaned_params = validate_action_parameters(action_name, selected_params)
 
     if not evidence_ids and action_name not in {
         "MANUAL_INTERVENTION_REQUIRED",

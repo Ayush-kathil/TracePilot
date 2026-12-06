@@ -71,7 +71,11 @@ ACTION_REGISTRY: dict[str, RegisteredAction] = {
         timeout_seconds=10.0,
         rollback_action="RESTORE_SIMULATED_CONFIGURATION",
         rollback_strategy="Restore previous traffic rate configuration.",
-        verification_metrics=("http_requests_total", "cpu_usage_percent", "http_request_duration_ms"),
+        verification_metrics=(
+            "http_requests_total",
+            "cpu_usage_percent",
+            "http_request_duration_ms",
+        ),
     ),
     "RESTORE_SIMULATED_CONFIGURATION": RegisteredAction(
         name="RESTORE_SIMULATED_CONFIGURATION",
@@ -95,7 +99,11 @@ ACTION_REGISTRY: dict[str, RegisteredAction] = {
         timeout_seconds=10.0,
         rollback_action=None,
         rollback_strategy="Re-trigger scenario manually if further fault testing is needed.",
-        verification_metrics=("database_connection_count", "error_rate", "http_request_duration_ms"),
+        verification_metrics=(
+            "database_connection_count",
+            "error_rate",
+            "http_request_duration_ms",
+        ),
     ),
     "MANUAL_INTERVENTION_REQUIRED": RegisteredAction(
         name="MANUAL_INTERVENTION_REQUIRED",

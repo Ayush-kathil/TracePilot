@@ -48,7 +48,8 @@ async def check_execution_policy(
     action = get_registered_action(proposal.action_name)
     if not action.executable or proposal.risk_category == "CRITICAL":
         raise PolicyViolationError(
-            f"Action '{proposal.action_name}' ({proposal.risk_category}) cannot execute automatically"
+            f"Action '{proposal.action_name}' ({proposal.risk_category}) cannot execute "
+            "automatically"
         )
 
     await ensure_default_remediation_policies(db)
