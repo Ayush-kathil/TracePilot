@@ -17,9 +17,10 @@ import { useAuth } from "@/lib/auth";
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview Dashboard", icon: Activity, phase: "Active" },
+  { href: "/explorer", label: "Logs & Metrics Explorer", icon: Activity, phase: "Active" },
+  { href: "/traces", label: "Trace Explorer", icon: Search, phase: "Active" },
   { href: "/incidents", label: "Incident Management", icon: AlertTriangle, phase: "Phase 3" },
   { href: "/investigation", label: "Investigation Workspace", icon: Search, phase: "Phase 4" },
-  { href: "/explorer", label: "Logs & Metrics Explorer", icon: Activity, phase: "Phase 2" },
   { href: "/approvals", label: "Remediation Approvals", icon: ShieldCheck, phase: "Phase 5" },
 ];
 
