@@ -25,6 +25,14 @@ from app.remediation.models import (
     RemediationRollback,
 )
 from app.telemetry.models import MetricPoint, TelemetryEvent, TraceSpan
+from app.tenants.models import (
+    IngestionRecord,
+    IntegrationCredential,
+    IntegrationSecurityEvent,
+    Organization,
+    OrganizationMember,
+    Project,
+)
 
 __all__ = [
     "Anomaly",
@@ -35,6 +43,9 @@ __all__ = [
     "IncidentAnomaly",
     "IncidentEvent",
     "IncidentNote",
+    "IngestionRecord",
+    "IntegrationCredential",
+    "IntegrationSecurityEvent",
     "Investigation",
     "InvestigationEvidence",
     "InvestigationFinding",
@@ -43,6 +54,9 @@ __all__ = [
     "KnowledgeChunk",
     "KnowledgeDocument",
     "MetricPoint",
+    "Organization",
+    "OrganizationMember",
+    "Project",
     "RecoveryObservation",
     "RecoveryVerification",
     "RemediationApproval",

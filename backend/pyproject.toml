@@ -22,6 +22,7 @@ dependencies = [
     "redis>=5.2.0,<6.0.0",
     "opentelemetry-api>=1.28.0,<2.0.0",
     "opentelemetry-sdk>=1.28.0,<2.0.0",
+    "opentelemetry-proto>=1.28.0,<2.0.0",
     "opentelemetry-instrumentation-fastapi>=0.49b0,<1.0.0",
     "httpx>=0.27.0,<1.0.0",
     "pypdf>=5.0.0,<6.0.0",
@@ -33,6 +34,7 @@ dev = [
     "pytest>=8.3.0,<9.0.0",
     "pytest-asyncio>=0.24.0,<1.0.0",
     "httpx>=0.27.0,<1.0.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.28.0,<2.0.0",
     "ruff>=0.8.0,<1.0.0",
     "mypy>=1.13.0,<2.0.0",
 ]
@@ -64,5 +66,5 @@ warn_unused_configs = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["slowapi.*", "prometheus_client.*"]
+module = ["slowapi.*", "prometheus_client.*", "google.protobuf.*"]
 ignore_missing_imports = true

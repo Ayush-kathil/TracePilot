@@ -71,3 +71,13 @@ Executed after final Phase 6 UI commits on Windows 11:
   - `pytest -v`: `47 passed` in `32.62s` (all Phases 1–5 unit, integration, and security suites)
   - `ruff check app tests`: `All checks passed!`
   - `mypy app`: `Success: no issues found in 91 source files`
+
+## Phase 7 OTLP & Multi-Tenant Verification
+Executed on Windows 11 after Phase 7 implementation:
+- **Backend (`backend/`)**:
+  - `pytest -v`: `50 passed` (includes `test_multi_tenant_idor_and_credential_lifecycle`, `test_otlp_payload_limits_rate_limit_quota_tls_and_redaction`, and `test_otlp_protobuf_e2e_and_project_isolation`)
+  - `ruff check app tests`: `All checks passed!`
+  - `mypy app`: `Success: no issues found in 100 source files`
+  - **Live Python OpenTelemetry SDK E2E**: Ran `examples/python/app.py` against live `uvicorn` `/v1/{traces,metrics,logs}`; verified `GET /api/v1/projects/{id}/health` reported `status=connected`, `logs_received=1`, `metrics_received=1`, `traces_received=1`, `connected_services=['checkout-python']`
+- **Frontend (`frontend/`)**:
+  - `npm run lint`, `npm run typecheck`, `npm run build`: exited `0` (16 pages including `/integrations`)

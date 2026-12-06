@@ -420,6 +420,76 @@ export interface DetectionRuleItem {
   cooldown_seconds: number;
 }
 
+export interface OrganizationItem {
+  id: string;
+  name: string;
+  slug: string;
+  plan: string;
+  daily_quota_events: number;
+  role: string;
+  created_at: string;
+}
+
+export interface ProjectItem {
+  id: string;
+  organization_id: string;
+  name: string;
+  slug: string;
+  environment: string;
+  description: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface CredentialItem {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  name: string;
+  description: string;
+  key_prefix: string;
+  scopes: string;
+  is_active: boolean;
+  expires_at: string | null;
+  revoked_at: string | null;
+  last_used_at: string | null;
+  ingested_events_count: number;
+  created_at: string;
+}
+
+export interface CredentialCreatedItem extends CredentialItem {
+  plaintext_token: string;
+}
+
+export interface ProjectHealthItem {
+  project_id: string;
+  organization_id: string;
+  connected: boolean;
+  status: string;
+  freshness_window_seconds: number;
+  last_telemetry_at: string | null;
+  last_heartbeat_at: string | null;
+  logs_received: number;
+  metrics_received: number;
+  traces_received: number;
+  total_ingested_events: number;
+  daily_usage_events: number;
+  daily_quota_events: number;
+  failed_requests_count: number;
+  active_credentials_count: number;
+  connected_services: string[];
+  recent_errors: string[];
+}
+
+export interface SecurityEventItem {
+  id: string;
+  event_type: string;
+  severity: string;
+  detail: string;
+  client_ip: string;
+  created_at: string;
+}
+
 export interface RemediationPolicyItem {
   id: string;
   name: string;
@@ -812,6 +882,62 @@ export const api = {
     request<{ deleted_logs: number; deleted_metrics: number; deleted_spans: number; retention_hours: number }>(
       `/api/v1/telemetry/retention/purge${buildQuery({ retention_hours: retentionHours })}`,
       { method: "POST" },
+      token
+    ),
+  listOrganizations: (token: string) =>
+    request<OrganizationItem[]>("/api/v1/organizations", {}, token),
+  createOrganization: (token: string, payload: { name: string; slug?: string }) =>
+    request<OrganizationItem>(
+      "/api/v1/organizations",
+      { method: "POST", body: JSON.stringify(payload) },
+      token
+    ),
+  listProjects: (token: string, orgId: string) =>
+    request<ProjectItem[]>(`/api/v1/organizations/${encodeURIComponent(orgId)}/projects`, {}, token),
+  createProject: (
+    token: string,
+    orgId: string,
+    payload: { name: string; environment: string; description: string }
+  ) =>
+    request<ProjectItem>(
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/projects`,
+      { method: "POST", body: JSON.stringify(payload) },
+      token
+    ),
+  getProjectHealth: (token: string, projectId: string) =>
+    request<ProjectHealthItem>(`/api/v1/projects/${encodeURIComponent(projectId)}/health`, {}, token),
+  listCredentials: (token: string, projectId: string) =>
+    request<CredentialItem[]>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/credentials`,
+      {},
+      token
+    ),
+  createCredential: (
+    token: string,
+    projectId: string,
+    payload: { name: string; description: string; expires_in_days?: number }
+  ) =>
+    request<CredentialCreatedItem>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/credentials`,
+      { method: "POST", body: JSON.stringify(payload) },
+      token
+    ),
+  rotateCredential: (token: string, projectId: string, credId: string, expiresInDays = 90) =>
+    request<CredentialCreatedItem>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/credentials/${encodeURIComponent(credId)}/rotate`,
+      { method: "POST", body: JSON.stringify({ expires_in_days: expiresInDays }) },
+      token
+    ),
+  revokeCredential: (token: string, projectId: string, credId: string) =>
+    request<CredentialItem>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/credentials/${encodeURIComponent(credId)}/revoke`,
+      { method: "POST" },
+      token
+    ),
+  listProjectSecurityEvents: (token: string, projectId: string) =>
+    request<SecurityEventItem[]>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/security-events`,
+      {},
       token
     ),
 };

@@ -18,10 +18,12 @@ from app.api.v1 import (
     incidents,
     investigations,
     knowledge,
+    otlp,
     remediation,
     services,
     simulator,
     telemetry,
+    tenants,
 )
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
@@ -111,6 +113,8 @@ def create_app() -> FastAPI:
     app.include_router(investigations.router, prefix="/api/v1")
     app.include_router(knowledge.router, prefix="/api/v1")
     app.include_router(remediation.router, prefix="/api/v1")
+    app.include_router(tenants.router, prefix="/api/v1")
+    app.include_router(otlp.router)
 
     configure_otel(app)
 

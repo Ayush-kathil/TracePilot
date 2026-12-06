@@ -25,6 +25,7 @@ from app.telemetry.schemas import (
     TraceDetailResponse,
     TraceSummaryResponse,
 )
+from app.tenants.service import require_project_membership
 
 router = APIRouter(prefix="/telemetry", tags=["telemetry"])
 
@@ -100,6 +101,7 @@ async def ingest_traces_endpoint(
 
 @router.get("/logs", response_model=PaginatedResponse[LogRecordResponse])
 async def list_logs_endpoint(
+    project_id: str | None = Query(default=None),
     service_name: str | None = Query(default=None),
     level: str | None = Query(default=None),
     trace_id: str | None = Query(default=None),
@@ -109,13 +111,16 @@ async def list_logs_endpoint(
     end_time: datetime | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> PaginatedResponse[LogRecordResponse]:
     """Query ingested logs with indexed filters and pagination."""
+    if project_id:
+        await require_project_membership(db, current_user, project_id)
     try:
         return await query_logs(
             db,
+            project_id=project_id,
             service_name=service_name,
             level=level,
             trace_id=trace_id,
@@ -132,6 +137,7 @@ async def list_logs_endpoint(
 
 @router.get("/metrics", response_model=PaginatedResponse[MetricPointResponse])
 async def list_metrics_endpoint(
+    project_id: str | None = Query(default=None),
     service_name: str | None = Query(default=None),
     metric_name: str | None = Query(default=None),
     is_simulated: bool | None = Query(default=None),
@@ -139,13 +145,16 @@ async def list_metrics_endpoint(
     end_time: datetime | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> PaginatedResponse[MetricPointResponse]:
     """Query ingested metric observations with indexed filters and pagination."""
+    if project_id:
+        await require_project_membership(db, current_user, project_id)
     try:
         return await query_metrics(
             db,
+            project_id=project_id,
             service_name=service_name,
             metric_name=metric_name,
             is_simulated=is_simulated,
@@ -160,6 +169,7 @@ async def list_metrics_endpoint(
 
 @router.get("/traces", response_model=PaginatedResponse[TraceSummaryResponse])
 async def list_traces_endpoint(
+    project_id: str | None = Query(default=None),
     service_name: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
     is_simulated: bool | None = Query(default=None),
@@ -167,13 +177,16 @@ async def list_traces_endpoint(
     end_time: datetime | None = Query(default=None),
     limit: int = Query(default=30, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> PaginatedResponse[TraceSummaryResponse]:
     """Query distributed trace summaries with pagination."""
+    if project_id:
+        await require_project_membership(db, current_user, project_id)
     try:
         return await query_traces(
             db,
+            project_id=project_id,
             service_name=service_name,
             status_filter=status_filter,
             is_simulated=is_simulated,

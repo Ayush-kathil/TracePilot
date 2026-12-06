@@ -41,6 +41,9 @@ async def ingest_logs(
     db: AsyncSession,
     raw_records: list[dict[str, Any]],
     store: TelemetryStore | None = None,
+    *,
+    organization_id: str | None = None,
+    project_id: str | None = None,
 ) -> IngestResponse:
     """Validate, normalize, redact, and persist a batch of log records."""
     _enforce_batch_limit(len(raw_records))
@@ -64,7 +67,10 @@ async def ingest_logs(
 
     service_names = {item.service_name for item in valid_items}
     service_map = await storage.resolve_service_ids(
-        service_names, environment=valid_items[0].environment
+        service_names,
+        environment=valid_items[0].environment,
+        organization_id=organization_id,
+        project_id=project_id,
     )
 
     events: list[TelemetryEvent] = []
@@ -77,6 +83,8 @@ async def ingest_logs(
 
         events.append(
             TelemetryEvent(
+                organization_id=organization_id,
+                project_id=project_id,
                 service_id=service_map[item.service_name],
                 service_name=item.service_name,
                 environment=item.environment,
@@ -106,6 +114,9 @@ async def ingest_metrics(
     db: AsyncSession,
     raw_records: list[dict[str, Any]],
     store: TelemetryStore | None = None,
+    *,
+    organization_id: str | None = None,
+    project_id: str | None = None,
 ) -> IngestResponse:
     """Validate, normalize, and persist a batch of metric observations."""
     _enforce_batch_limit(len(raw_records))
@@ -129,11 +140,16 @@ async def ingest_metrics(
 
     service_names = {item.service_name for item in valid_items}
     service_map = await storage.resolve_service_ids(
-        service_names, environment=valid_items[0].environment
+        service_names,
+        environment=valid_items[0].environment,
+        organization_id=organization_id,
+        project_id=project_id,
     )
 
     points = [
         MetricPoint(
+            organization_id=organization_id,
+            project_id=project_id,
             service_id=service_map[item.service_name],
             service_name=item.service_name,
             environment=item.environment,
@@ -163,6 +179,9 @@ async def ingest_traces(
     db: AsyncSession,
     raw_records: list[dict[str, Any]],
     store: TelemetryStore | None = None,
+    *,
+    organization_id: str | None = None,
+    project_id: str | None = None,
 ) -> IngestResponse:
     """Validate, normalize timing, redact attributes, and persist trace spans."""
     _enforce_batch_limit(len(raw_records))
@@ -191,7 +210,10 @@ async def ingest_traces(
 
     service_names = {item.service_name for item, _, _, _ in parsed}
     service_map = await storage.resolve_service_ids(
-        service_names, environment=parsed[0][0].environment
+        service_names,
+        environment=parsed[0][0].environment,
+        organization_id=organization_id,
+        project_id=project_id,
     )
 
     spans: list[TraceSpan] = []
@@ -202,6 +224,8 @@ async def ingest_traces(
             redacted_count += 1
         spans.append(
             TraceSpan(
+                organization_id=organization_id,
+                project_id=project_id,
                 trace_id=item.trace_id,
                 span_id=item.span_id,
                 parent_span_id=item.parent_span_id,

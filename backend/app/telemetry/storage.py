@@ -13,7 +13,11 @@ class TelemetryStore(Protocol):
     """Abstract storage interface so Loki/Tempo backends can be plugged in later."""
 
     async def resolve_service_ids(
-        self, names: set[str], environment: str = "production"
+        self,
+        names: set[str],
+        environment: str = "production",
+        organization_id: str | None = None,
+        project_id: str | None = None,
     ) -> dict[str, str]: ...
 
     async def save_logs(self, records: list[TelemetryEvent]) -> None: ...
@@ -30,17 +34,29 @@ class SQLTelemetryStore:
         self.db = db
 
     async def resolve_service_ids(
-        self, names: set[str], environment: str = "production"
+        self,
+        names: set[str],
+        environment: str = "production",
+        organization_id: str | None = None,
+        project_id: str | None = None,
     ) -> dict[str, str]:
         """Resolve service names to IDs, auto-registering unknown services safely."""
         if not names:
             return {}
-        result = await self.db.execute(select(Service).where(Service.name.in_(names)))
+        stmt = select(Service).where(Service.name.in_(names))
+        if project_id is not None:
+            stmt = stmt.where(Service.project_id == project_id)
+        else:
+            stmt = stmt.where(Service.project_id.is_(None))
+
+        result = await self.db.execute(stmt)
         mapping = {svc.name: svc.id for svc in result.scalars().all()}
 
         for name in sorted(names):
             if name not in mapping:
                 svc = Service(
+                    organization_id=organization_id,
+                    project_id=project_id,
                     name=name,
                     environment=environment,
                     owner_team="auto-discovered",

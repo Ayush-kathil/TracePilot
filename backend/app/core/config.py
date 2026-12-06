@@ -46,9 +46,13 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     rate_limit_per_minute: int = Field(default=120, ge=10, le=10000)
 
-    # OpenTelemetry
+    # OpenTelemetry & OTLP Gateway
     otel_enabled: bool = True
     otel_exporter_otlp_endpoint: str = ""
+    otlp_require_tls: bool = False
+    otlp_rate_limit_per_minute: int = Field(default=600, ge=10, le=100000)
+    otlp_default_daily_quota: int = Field(default=100_000, ge=100, le=100_000_000)
+    otlp_freshness_window_seconds: int = Field(default=300, ge=30, le=86400)
 
     # Anomaly Detection
     detection_enabled: bool = True

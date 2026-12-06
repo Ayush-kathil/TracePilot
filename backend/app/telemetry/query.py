@@ -32,6 +32,7 @@ def _validate_time_range(
 async def query_logs(
     db: AsyncSession,
     *,
+    project_id: str | None = None,
     service_name: str | None = None,
     level: str | None = None,
     trace_id: str | None = None,
@@ -49,6 +50,8 @@ async def query_logs(
     count_stmt = select(func.count()).select_from(TelemetryEvent)
 
     filters = []
+    if project_id:
+        filters.append(TelemetryEvent.project_id == project_id)
     if service_name:
         filters.append(TelemetryEvent.service_name == service_name)
     if level:
@@ -100,6 +103,7 @@ async def query_logs(
 async def query_metrics(
     db: AsyncSession,
     *,
+    project_id: str | None = None,
     service_name: str | None = None,
     metric_name: str | None = None,
     is_simulated: bool | None = None,
@@ -115,6 +119,8 @@ async def query_metrics(
     count_stmt = select(func.count()).select_from(MetricPoint)
 
     filters = []
+    if project_id:
+        filters.append(MetricPoint.project_id == project_id)
     if service_name:
         filters.append(MetricPoint.service_name == service_name)
     if metric_name:
@@ -161,6 +167,7 @@ async def query_metrics(
 async def query_traces(
     db: AsyncSession,
     *,
+    project_id: str | None = None,
     service_name: str | None = None,
     status_filter: str | None = None,
     is_simulated: bool | None = None,
@@ -174,6 +181,8 @@ async def query_traces(
 
     trace_id_stmt = select(TraceSpan.trace_id).distinct()
     filters = []
+    if project_id:
+        filters.append(TraceSpan.project_id == project_id)
     if service_name:
         filters.append(TraceSpan.service_name == service_name)
     if status_filter:

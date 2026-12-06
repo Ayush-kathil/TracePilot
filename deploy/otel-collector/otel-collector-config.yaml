@@ -1,0 +1,74 @@
+# Customer-side OpenTelemetry Collector configuration for TracePilot
+# Usage:
+#   export TRACEPILOT_ENDPOINT="https://tracepilot.example.com"
+#   export TRACEPILOT_INGEST_KEY="tp_ing_..."
+#   otelcol-contrib --config=otel-collector-config.yaml
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  batch:
+    send_batch_size: 200
+    send_batch_max_size: 400
+    timeout: 2s
+
+  attributes/sanitize:
+    actions:
+      - key: http.request.header.authorization
+        action: delete
+      - key: http.request.header.cookie
+        action: delete
+      - key: db.statement
+        action: hash
+
+  redaction/pii:
+    allow_all_keys: true
+    blocked_values:
+      - "(?i)bearer\\s+[a-z0-9._-]+"
+      - "(?i)(password|secret|api_key|private_key)=[^\\s&]+"
+      - "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Z|a-z]{2,}\\b"
+    summary: info
+
+exporters:
+  otlphttp/tracepilot:
+    endpoint: ${env:TRACEPILOT_ENDPOINT}
+    compression: gzip
+    timeout: 10s
+    headers:
+      Authorization: "Bearer ${env:TRACEPILOT_INGEST_KEY}"
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 120s
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/sanitize, redaction/pii, batch]
+      exporters: [otlphttp/tracepilot]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/tracepilot]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/sanitize, redaction/pii, batch]
+      exporters: [otlphttp/tracepilot]

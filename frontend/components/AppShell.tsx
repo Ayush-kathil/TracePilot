@@ -13,6 +13,7 @@ import {
   LineChart,
   LogOut,
   Menu,
+  Plug,
   Search,
   SearchCheck,
   Server,
@@ -67,7 +68,10 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "System",
-    items: [{ href: "/settings", label: "Settings", icon: Settings }],
+    items: [
+      { href: "/integrations", label: "Integrations", icon: Plug },
+      { href: "/settings", label: "Settings", icon: Settings },
+    ],
   },
 ];
 

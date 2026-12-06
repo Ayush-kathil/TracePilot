@@ -1,0 +1,233 @@
+"""Authenticated OTLP/HTTP endpoints (/v1/traces, /v1/metrics, /v1/logs)."""
+
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceResponse
+from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
+    ExportMetricsServiceResponse,
+)
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceResponse
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.db.session import get_db
+from app.otlp.auth import IngestPrincipal, authenticate_otlp_request
+from app.otlp.decoder import (
+    OtlpDecodeError,
+    OtlpPayloadTooLargeError,
+    decode_otlp_logs,
+    decode_otlp_metrics,
+    decode_otlp_traces,
+    decompress_if_gzip,
+)
+from app.telemetry.exceptions import BatchLimitExceededError
+from app.telemetry.ingestion import ingest_logs, ingest_metrics, ingest_traces
+from app.tenants.models import IngestionRecord, IntegrationCredential, IntegrationSecurityEvent
+
+router = APIRouter(prefix="/v1", tags=["otlp"])
+
+
+def _build_otlp_response(protocol: str, resp_cls: type[Any]) -> Response:
+    if protocol == "otlp_http_protobuf":
+        return Response(
+            content=resp_cls().SerializeToString(),
+            media_type="application/x-protobuf",
+            status_code=status.HTTP_200_OK,
+        )
+    return Response(
+        content="{}",
+        media_type="application/json",
+        status_code=status.HTTP_200_OK,
+    )
+
+
+async def _handle_otlp_signal(
+    request: Request,
+    principal: IngestPrincipal,
+    db: AsyncSession,
+    *,
+    signal_type: str,
+    decoder: Any,
+    ingestor: Any,
+    resp_cls: type[Any],
+) -> Response:
+    settings = get_settings()
+    raw_body = await request.body()
+    content_type = request.headers.get("content-type", "application/x-protobuf")
+    content_encoding = request.headers.get("content-encoding", "")
+    protocol = "otlp_http_json" if "json" in content_type.lower() else "otlp_http_protobuf"
+
+    try:
+        body = decompress_if_gzip(raw_body, content_encoding, settings.max_payload_bytes)
+        records, protocol = decoder(
+            body, content_type, default_environment=principal.project_environment
+        )
+    except OtlpPayloadTooLargeError as exc:
+        db.add(
+            IntegrationSecurityEvent(
+                organization_id=principal.organization_id,
+                project_id=principal.project_id,
+                credential_id=principal.credential_id,
+                event_type="payload_limit_exceeded",
+                severity="warning",
+                detail=str(exc),
+                client_ip=principal.client_ip,
+            )
+        )
+        db.add(
+            IngestionRecord(
+                organization_id=principal.organization_id,
+                project_id=principal.project_id,
+                credential_id=principal.credential_id,
+                signal_type=signal_type,
+                protocol=protocol,
+                payload_bytes=len(raw_body),
+                status="rejected",
+                error_message=str(exc),
+                client_ip=principal.client_ip,
+            )
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=str(exc)
+        ) from exc
+    except OtlpDecodeError as exc:
+        db.add(
+            IngestionRecord(
+                organization_id=principal.organization_id,
+                project_id=principal.project_id,
+                credential_id=principal.credential_id,
+                signal_type=signal_type,
+                protocol=protocol,
+                payload_bytes=len(raw_body),
+                status="error",
+                error_message=str(exc),
+                client_ip=principal.client_ip,
+            )
+        )
+        await db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    if not records:
+        db.add(
+            IngestionRecord(
+                organization_id=principal.organization_id,
+                project_id=principal.project_id,
+                credential_id=principal.credential_id,
+                signal_type=signal_type,
+                protocol=protocol,
+                payload_bytes=len(raw_body),
+                status="success",
+                client_ip=principal.client_ip,
+            )
+        )
+        await db.commit()
+        return _build_otlp_response(protocol, resp_cls)
+
+    try:
+        result = await ingestor(
+            db,
+            records,
+            organization_id=principal.organization_id,
+            project_id=principal.project_id,
+        )
+    except BatchLimitExceededError as exc:
+        db.add(
+            IngestionRecord(
+                organization_id=principal.organization_id,
+                project_id=principal.project_id,
+                credential_id=principal.credential_id,
+                signal_type=signal_type,
+                protocol=protocol,
+                payload_bytes=len(raw_body),
+                status="rejected",
+                error_message=str(exc),
+                client_ip=principal.client_ip,
+            )
+        )
+        await db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    db.add(
+        IngestionRecord(
+            organization_id=principal.organization_id,
+            project_id=principal.project_id,
+            credential_id=principal.credential_id,
+            signal_type=signal_type,
+            protocol=protocol,
+            accepted_count=result.accepted,
+            rejected_count=result.rejected,
+            redacted_count=result.redacted,
+            payload_bytes=len(raw_body),
+            status=result.status,
+            error_message="; ".join(result.errors) if result.errors else None,
+            client_ip=principal.client_ip,
+        )
+    )
+    await db.execute(
+        update(IntegrationCredential)
+        .where(IntegrationCredential.id == principal.credential_id)
+        .values(
+            last_used_at=datetime.now(UTC),
+            ingested_events_count=IntegrationCredential.ingested_events_count + result.accepted,
+        )
+    )
+    await db.commit()
+    return _build_otlp_response(protocol, resp_cls)
+
+
+@router.post("/traces")
+async def otlp_ingest_traces(
+    request: Request,
+    principal: IngestPrincipal = Depends(authenticate_otlp_request),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Ingest OTLP traces (protobuf or JSON) authenticated by project ingestion token."""
+    return await _handle_otlp_signal(
+        request,
+        principal,
+        db,
+        signal_type="traces",
+        decoder=decode_otlp_traces,
+        ingestor=ingest_traces,
+        resp_cls=ExportTraceServiceResponse,
+    )
+
+
+@router.post("/metrics")
+async def otlp_ingest_metrics(
+    request: Request,
+    principal: IngestPrincipal = Depends(authenticate_otlp_request),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Ingest OTLP metrics (protobuf or JSON) authenticated by project ingestion token."""
+    return await _handle_otlp_signal(
+        request,
+        principal,
+        db,
+        signal_type="metrics",
+        decoder=decode_otlp_metrics,
+        ingestor=ingest_metrics,
+        resp_cls=ExportMetricsServiceResponse,
+    )
+
+
+@router.post("/logs")
+async def otlp_ingest_logs(
+    request: Request,
+    principal: IngestPrincipal = Depends(authenticate_otlp_request),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Ingest OTLP logs (protobuf or JSON) authenticated by project ingestion token."""
+    return await _handle_otlp_signal(
+        request,
+        principal,
+        db,
+        signal_type="logs",
+        decoder=decode_otlp_logs,
+        ingestor=ingest_logs,
+        resp_cls=ExportLogsServiceResponse,
+    )

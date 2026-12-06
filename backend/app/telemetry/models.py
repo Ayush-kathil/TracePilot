@@ -29,10 +29,18 @@ class TelemetryEvent(Base):
         Index("ix_telemetry_events_level_ts", "level", "timestamp"),
         Index("ix_telemetry_events_trace_id", "trace_id"),
         Index("ix_telemetry_events_ts", "timestamp"),
+        Index("ix_telemetry_events_proj_ts", "project_id", "timestamp"),
+        Index("ix_telemetry_events_org_ts", "organization_id", "timestamp"),
     )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    organization_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    project_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
     )
     service_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("services.id", ondelete="CASCADE"), nullable=False
@@ -64,10 +72,18 @@ class MetricPoint(Base):
     __table_args__ = (
         Index("ix_metrics_service_name_ts", "service_id", "metric_name", "timestamp"),
         Index("ix_metrics_ts", "timestamp"),
+        Index("ix_metrics_proj_ts", "project_id", "timestamp"),
+        Index("ix_metrics_org_ts", "organization_id", "timestamp"),
     )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    organization_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    project_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
     )
     service_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("services.id", ondelete="CASCADE"), nullable=False
@@ -99,10 +115,18 @@ class TraceSpan(Base):
         Index("ix_trace_spans_trace_id", "trace_id"),
         Index("ix_trace_spans_service_start", "service_id", "start_time"),
         Index("ix_trace_spans_parent_span_id", "parent_span_id"),
+        Index("ix_trace_spans_proj_start", "project_id", "start_time"),
+        Index("ix_trace_spans_org_start", "organization_id", "start_time"),
     )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    organization_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    project_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
     )
     trace_id: Mapped[str] = mapped_column(String(64), nullable=False)
     span_id: Mapped[str] = mapped_column(String(32), nullable=False)
