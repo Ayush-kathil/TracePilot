@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     rate_limit_per_minute: int = Field(default=120, ge=10, le=10000)
 
+    # OpenTelemetry
+    otel_enabled: bool = True
+    otel_exporter_otlp_endpoint: str = ""
+
     # Optional LLM Provider
     llm_provider: Literal["none", "gemini", "openai", "anthropic"] = "none"
     gemini_api_key: str = ""

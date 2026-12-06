@@ -14,6 +14,7 @@ from slowapi.util import get_remote_address
 from app.api.v1 import auth, health, services, telemetry
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
+from app.core.otel import configure_otel
 from app.db.base import Base
 from app.db.session import get_engine, get_session_factory
 from app.services.seed import ensure_default_roles
@@ -84,6 +85,8 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(services.router, prefix="/api/v1")
     app.include_router(telemetry.router, prefix="/api/v1")
+
+    configure_otel(app)
 
     return app
 
