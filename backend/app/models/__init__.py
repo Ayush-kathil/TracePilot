@@ -2,6 +2,15 @@
 
 from app.detection.models import Anomaly, DetectionExecution, DetectionRule
 from app.incidents.models import Incident, IncidentAnomaly, IncidentEvent, IncidentNote
+from app.investigation.models import (
+    Investigation,
+    InvestigationEvidence,
+    InvestigationFinding,
+    InvestigationRootCause,
+    InvestigationStep,
+    KnowledgeChunk,
+    KnowledgeDocument,
+)
 from app.models.audit import AuditLog
 from app.models.service import Service
 from app.models.user import Role, User, UserRole
@@ -16,6 +25,13 @@ __all__ = [
     "IncidentAnomaly",
     "IncidentEvent",
     "IncidentNote",
+    "Investigation",
+    "InvestigationEvidence",
+    "InvestigationFinding",
+    "InvestigationRootCause",
+    "InvestigationStep",
+    "KnowledgeChunk",
+    "KnowledgeDocument",
     "MetricPoint",
     "Role",
     "Service",
