@@ -1,0 +1,90 @@
+"""TracePilot FastAPI application entrypoint."""
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
+
+from app.api.v1 import auth, health, services
+from app.core.config import get_settings
+from app.core.logging import configure_logging, get_logger
+from app.db.base import Base
+from app.db.session import get_engine, get_session_factory
+from app.services.seed import ensure_default_roles
+
+logger = get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    """Initialize database schema (dev/test) and default RBAC roles on startup."""
+    settings = get_settings()
+    configure_logging(
+        log_level=settings.log_level,
+        json_format=settings.app_env != "development",
+    )
+    engine = get_engine()
+    if settings.app_env in {"development", "test"}:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+    factory = get_session_factory()
+    async with factory() as session:
+        await ensure_default_roles(session)
+        await session.commit()
+
+    logger.info("tracepilot_started", environment=settings.app_env)
+    yield
+    await engine.dispose()
+    logger.info("tracepilot_stopped")
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    settings = get_settings()
+    limiter = Limiter(
+        key_func=get_remote_address,
+        default_limits=[f"{settings.rate_limit_per_minute}/minute"],
+    )
+
+    app = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",
+        description="AI-Powered Production Incident Investigation & Resolution Platform",
+        lifespan=lifespan,
+    )
+    app.state.limiter = limiter
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    @app.exception_handler(RateLimitExceeded)
+    async def rate_limit_handler(_request: Request, _exc: RateLimitExceeded) -> JSONResponse:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Rate limit exceeded. Please retry later."},
+        )
+
+    @app.get("/metrics", include_in_schema=False)
+    async def prometheus_metrics() -> Response:
+        return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+    app.include_router(health.router)
+    app.include_router(auth.router, prefix="/api/v1")
+    app.include_router(services.router, prefix="/api/v1")
+
+    return app
+
+
+app = create_app()

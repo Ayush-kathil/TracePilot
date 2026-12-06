@@ -1,0 +1,48 @@
+# TracePilot — Architecture & Engineering Decisions
+
+## 1. System Overview
+
+TracePilot is an AI-powered production incident investigation and resolution platform designed to correlate logs, metrics, and distributed traces, detect anomalies with measurable statistical rigor, investigate incidents using bounded evidence-backed workflows, and gate remediation behind human approval and post-action verification.
+
+```mermaid
+flowchart LR
+    SIM["Synthetic Microservices Simulator"] -->|HTTP Batch / OTel| ING["Telemetry Ingestion API"]
+    EXT["External Services"] -->|Logs, Metrics, Traces| ING
+
+    subgraph Backend["TracePilot Backend (FastAPI + Python 3.12)"]
+        ING -->|"Validate, Normalize, Redact"| STORE["Modular Telemetry Store\n(PostgreSQL / SQLite)"]
+        DET["Anomaly Detection Engine\n(Statistical -> Isolation Forest)"] --> STORE
+        INC["Incident Management\n(Lifecycle State Machine)"] --> STORE
+        INV["Investigation Engine\n(LangGraph + Deterministic Fallback)"] --> INC
+        INV -->|"Bounded Read Tools"| STORE
+        INV -->|"Bounded Read Tools"| RET["Documentation Retrieval\n(Chunking + Citations)"]
+        REM["Remediation & Verification\n(Allowlist + Human Approval)"] --> INC
+        AUTH["Auth, RBAC, Rate Limit & Audit"] --> STORE
+    end
+
+    subgraph Frontend["TracePilot Dashboard (Next.js + TS + Tailwind)"]
+        UI["Core Views: Overview, Incidents,\nInvestigation, Explorer, Approvals"]
+    end
+
+    UI <-->|"REST + JWT"| Backend
+    Backend -->|"/metrics + OTel"| OBS["Prometheus / OTel"]
+```
+
+## 2. Core Architectural Principles (Refined)
+
+1. **PostgreSQL-First Bounded Telemetry Storage**:
+   - PostgreSQL (with `aiosqlite` fallback for Docker-free local development) stores users, roles, services, incidents, detection results, investigation records, and bounded telemetry.
+   - Telemetry access is abstracted behind a repository interface so specialized backends (Loki, Tempo) can be plugged in later without redesigning application logic.
+   - Configurable retention (`TELEMETRY_RETENTION_HOURS`), composite indexes, and keyset/offset pagination prevent unbounded table growth.
+2. **Evaluated Anomaly Detection**:
+   - Statistical detectors (threshold, moving average, Z-score) are implemented and evaluated first against reproducible synthetic datasets (normal + injected failure modes) using FPR, precision, recall, and detection latency.
+   - Isolation Forest is added only after feature engineering and evaluation pipelines are established.
+3. **Evidence-Backed Investigation**:
+   - Every hypothesis must cite concrete log, metric, trace, or document references.
+   - Findings are strictly categorized into: **Confirmed facts**, **Statistical signals**, **Possible explanations**, and **Recommended actions**.
+   - Deterministic investigation works fully offline without any LLM API key.
+4. **Prioritized Vertical-Slice Frontend**:
+   - Initial UI focuses on 5 core operational interfaces (+ authentication): Overview Dashboard, Incident Management, Incident Investigation Workspace, Logs & Metrics Explorer, and Remediation Approval Centre.
+   - All views use real backend APIs; no hardcoded production statistics.
+5. **Native-First & Container-Ready**:
+   - Runs natively on Windows/Linux/macOS using `uv` + Python 3.12 + Node.js 24 without requiring Docker or paid APIs, while providing `docker-compose.yml` and `Dockerfile`s for containerized deployment.
