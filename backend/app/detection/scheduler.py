@@ -1,9 +1,12 @@
-"""Bounded in-process background detection scheduler with overlap protection."""
+"""Bounded background detection scheduler with atomic Redis distributed locking."""
 
 import asyncio
 import contextlib
 import uuid
+from collections.abc import Awaitable
+from typing import Any, cast
 
+from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.db.session import get_session_factory
 from app.detection.engine import run_detection_cycle
@@ -12,9 +15,16 @@ from app.otlp.metrics import DETECTION_CYCLES_TOTAL
 
 logger = get_logger(__name__)
 
+_RELEASE_LOCK_LUA = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+
 
 class DetectionScheduler:
-    """Single-instance periodic detection runner (replaceable by a distributed worker)."""
+    """Periodic detection runner with local overlap protection and Redis distributed lease."""
 
     def __init__(self) -> None:
         self._task: asyncio.Task[None] | None = None
@@ -39,6 +49,50 @@ class DetectionScheduler:
         self._task = None
         logger.info("detection_scheduler_stopped")
 
+    async def run_once_with_lock(self, lease_seconds: int = 60) -> bool:
+        """Execute one detection cycle if distributed lock (when configured) is acquired."""
+        settings = get_settings()
+        redis_client = get_redis_client()
+        lock_key = "tracepilot:detection:cycle_lock"
+        owner_token = str(uuid.uuid4())
+        acquired_remote = False
+
+        if redis_client is not None:
+            try:
+                acquired = await redis_client.set(
+                    lock_key, owner_token, nx=True, ex=max(lease_seconds, 10)
+                )
+                if not acquired:
+                    logger.debug("detection_scheduler_skipped_remote_lock")
+                    return False
+                acquired_remote = True
+            except Exception as exc:
+                logger.warning("detection_scheduler_redis_lock_failed", error=str(exc))
+                if settings.app_env == "production":
+                    DETECTION_CYCLES_TOTAL.labels(status="skipped_redis_error").inc()
+                    return False
+
+        try:
+            factory = get_session_factory()
+            async with factory() as session:
+                await run_detection_cycle(session, trigger="scheduled")
+                await session.commit()
+            DETECTION_CYCLES_TOTAL.labels(status="success").inc()
+            return True
+        except Exception:
+            DETECTION_CYCLES_TOTAL.labels(status="error").inc()
+            logger.exception("detection_scheduler_cycle_failed")
+            return False
+        finally:
+            if acquired_remote and redis_client is not None:
+                try:
+                    await cast(
+                        Awaitable[Any],
+                        redis_client.eval(_RELEASE_LOCK_LUA, 1, lock_key, owner_token),
+                    )
+                except Exception as exc:
+                    logger.warning("detection_scheduler_lock_release_failed", error=str(exc))
+
     async def _loop(self, interval_seconds: int) -> None:
         while not self._stop_event.is_set():
             try:
@@ -52,28 +106,7 @@ class DetectionScheduler:
                 continue
 
             async with self._lock:
-                redis_client = get_redis_client()
-                lock_key = "tracepilot:detection:cycle_lock"
-                instance_id = str(uuid.uuid4())
-                if redis_client is not None:
-                    try:
-                        acquired = await redis_client.set(
-                            lock_key, instance_id, nx=True, ex=max(interval_seconds - 1, 5)
-                        )
-                        if not acquired:
-                            logger.debug("detection_scheduler_skipped_remote_lock")
-                            continue
-                    except Exception:
-                        logger.warning("detection_scheduler_redis_lock_failed")
-                try:
-                    factory = get_session_factory()
-                    async with factory() as session:
-                        await run_detection_cycle(session, trigger="scheduled")
-                        await session.commit()
-                    DETECTION_CYCLES_TOTAL.labels(status="success").inc()
-                except Exception:
-                    DETECTION_CYCLES_TOTAL.labels(status="error").inc()
-                    logger.exception("detection_scheduler_cycle_failed")
+                await self.run_once_with_lock(lease_seconds=max(interval_seconds * 2, 30))
 
 
 detection_scheduler = DetectionScheduler()

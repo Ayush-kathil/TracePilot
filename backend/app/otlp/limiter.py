@@ -3,7 +3,9 @@
 import asyncio
 import time
 from collections import defaultdict, deque
+from collections.abc import Awaitable
 from datetime import UTC, datetime
+from typing import Any, cast
 
 from redis.asyncio import Redis
 
@@ -13,13 +15,55 @@ from app.otlp.metrics import OTLP_REDIS_ERRORS_TOTAL
 
 logger = get_logger(__name__)
 
-
-def reset_redis_client() -> None:
-    """Clear cached Redis client (used in tests or connection recovery)."""
-    global _redis_client
-    _redis_client = None
-
 _redis_client: Redis | None = None
+
+# Atomic rate-limit Lua: INCR key and guarantee EXPIRE on first hit
+_RATE_LIMIT_LUA = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+elseif redis.call('TTL', KEYS[1]) == -1 then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+return current
+"""
+
+# Atomic quota reservation Lua: seed baseline if absent, check quota, increment atomically
+_QUOTA_RESERVE_LUA = """
+local key = KEYS[1]
+local baseline = tonumber(ARGV[1])
+local count = tonumber(ARGV[2])
+local quota = tonumber(ARGV[3])
+local ttl = tonumber(ARGV[4])
+if redis.call('EXISTS', key) == 0 then
+  redis.call('SET', key, baseline, 'EX', ttl)
+end
+local current = tonumber(redis.call('GET', key) or '0')
+if current + count > quota then
+  return -1
+end
+local updated = redis.call('INCRBY', key, count)
+if redis.call('TTL', key) == -1 then
+  redis.call('EXPIRE', key, ttl)
+end
+return updated
+"""
+
+# Atomic quota refund Lua: decrement without going below 0
+_QUOTA_REFUND_LUA = """
+local key = KEYS[1]
+local count = tonumber(ARGV[1])
+if redis.call('EXISTS', key) == 0 then
+  return 0
+end
+local current = tonumber(redis.call('GET', key) or '0')
+local new_val = current - count
+if new_val < 0 then
+  new_val = 0
+end
+redis.call('SET', key, new_val, 'KEEPTTL')
+return new_val
+"""
 
 
 def get_redis_client() -> Redis | None:
@@ -33,12 +77,18 @@ def get_redis_client() -> Redis | None:
     return _redis_client
 
 
+def reset_redis_client() -> None:
+    """Clear cached Redis client (used in tests or connection recovery)."""
+    global _redis_client
+    _redis_client = None
+
+
 class RateLimitBackendUnavailableError(RuntimeError):
     """Raised when Redis is required (fail-closed) and unreachable."""
 
 
 class DistributedOtlpLimiter:
-    """Atomic Redis rate limiter & daily quota tracker with explicit dev/test fallback."""
+    """Atomic Redis Lua rate limiter & daily quota tracker with explicit dev/test fallback."""
 
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
@@ -51,17 +101,17 @@ class DistributedOtlpLimiter:
         self._daily_usage.clear()
 
     async def allow_rate(self, scope_key: str, limit_per_minute: int) -> bool:
-        """Enforce atomic per-minute rate limit via Redis or locked in-memory fallback."""
+        """Enforce atomic per-minute rate limit via Redis Lua script or dev fallback."""
         settings = get_settings()
         client = get_redis_client()
         if client is not None:
             minute_bucket = int(time.time() // 60)
             redis_key = f"tp:rl:{scope_key}:{minute_bucket}"
             try:
-                count = await client.incr(redis_key)
-                if count == 1:
-                    await client.expire(redis_key, 120)
-                return int(count) <= limit_per_minute
+                raw = await cast(
+                    Awaitable[Any], client.eval(_RATE_LIMIT_LUA, 1, redis_key, "120")
+                )
+                return int(raw) <= limit_per_minute
             except Exception as exc:
                 OTLP_REDIS_ERRORS_TOTAL.inc()
                 logger.warning("otlp_redis_rate_limit_error", error=str(exc))
@@ -93,13 +143,21 @@ class DistributedOtlpLimiter:
         if client is not None:
             redis_key = f"tp:quota:{org_id}:{day_str}"
             try:
-                # Seed key with DB baseline if absent, then atomically increment
-                await client.set(redis_key, baseline_used, ex=90_000, nx=True)
-                new_total = int(await client.incrby(redis_key, count))
-                if new_total > daily_quota:
-                    await client.decrby(redis_key, count)
-                    return False
-                return True
+                res = int(
+                    await cast(
+                        Awaitable[Any],
+                        client.eval(
+                            _QUOTA_RESERVE_LUA,
+                            1,
+                            redis_key,
+                            str(baseline_used),
+                            str(count),
+                            str(daily_quota),
+                            "90000",
+                        ),
+                    )
+                )
+                return res >= 0
             except Exception as exc:
                 OTLP_REDIS_ERRORS_TOTAL.inc()
                 logger.warning("otlp_redis_quota_error", error=str(exc))
@@ -116,7 +174,7 @@ class DistributedOtlpLimiter:
             return True
 
     async def refund_quota(self, org_id: str, count: int) -> None:
-        """Refund unused/rejected quota reservation after ingestion finishes."""
+        """Refund unused/rejected quota reservation cleanly without cross-store drift."""
         if count <= 0:
             return
         day_str = datetime.now(UTC).strftime("%Y-%m-%d")
@@ -124,10 +182,12 @@ class DistributedOtlpLimiter:
         if client is not None:
             redis_key = f"tp:quota:{org_id}:{day_str}"
             try:
-                await client.decrby(redis_key, count)
-                return
+                await cast(Awaitable[Any], client.eval(_QUOTA_REFUND_LUA, 1, redis_key, str(count)))
             except Exception as exc:
+                OTLP_REDIS_ERRORS_TOTAL.inc()
                 logger.warning("otlp_redis_quota_refund_failed", error=str(exc))
+            return
+
         async with self._lock:
             mem_key = f"{org_id}:{day_str}"
             self._daily_usage[mem_key] = max(0, self._daily_usage[mem_key] - count)

@@ -29,6 +29,105 @@ jobs:
       - name: Run pytest
         run: pytest -v
 
+  postgres-redis-collector-e2e:
+    name: PostgreSQL + Redis + OTel Collector E2E
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tracepilot
+          POSTGRES_PASSWORD: tracepilot
+          POSTGRES_DB: tracepilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv pip install --system -e ".[dev]"
+      - name: Run Alembic migrations on PostgreSQL
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://tracepilot:tracepilot@127.0.0.1:5432/tracepilot
+        run: alembic upgrade head
+      - name: Run OTLP & Acceptance tests against PostgreSQL + Redis
+        working-directory: backend
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+asyncpg://tracepilot:tracepilot@127.0.0.1:5432/tracepilot
+          REDIS_URL: redis://127.0.0.1:6379/0
+        run: |
+          pytest -v tests/integration/test_full_platform_acceptance.py \
+            tests/integration/test_otlp_sdk_e2e.py \
+            tests/security/test_otlp_and_tenant_security.py \
+            tests/security/test_otlp_hardening.py
+      - name: Verify live OpenTelemetry Collector -> TracePilot E2E
+        env:
+          APP_ENV: development
+          DATABASE_URL: postgresql+asyncpg://tracepilot:tracepilot@127.0.0.1:5432/tracepilot
+          REDIS_URL: redis://127.0.0.1:6379/0
+        run: |
+          cd backend
+          uvicorn app.main:app --host 0.0.0.0 --port 8000 &
+          TP_PID=$!
+          sleep 3
+          python - << 'PY'
+          import httpx, os, subprocess, time
+          c = httpx.Client(base_url="http://127.0.0.1:8000", timeout=15)
+          c.post("/api/v1/auth/register", json={"email": "ci_col@example.com", "full_name": "CI", "password": "StrongPass!123"})
+          tok = c.post("/api/v1/auth/login", json={"email": "ci_col@example.com", "password": "StrongPass!123"}).json()["access_token"]
+          h = {"Authorization": f"Bearer {tok}"}
+          org = c.post("/api/v1/organizations", json={"name": "CIColOrg"}, headers=h).json()["id"]
+          proj = c.post(f"/api/v1/organizations/{org}/projects", json={"name": "CIColProj", "environment": "production"}, headers=h).json()["id"]
+          key = c.post(f"/api/v1/projects/{proj}/credentials", json={"name": "ci-col-key"}, headers=h).json()["plaintext_token"]
+
+          subprocess.Popen([
+              "docker", "run", "--rm", "--network", "host",
+              "-e", "TRACEPILOT_ENDPOINT=http://127.0.0.1:8000",
+              "-e", f"TRACEPILOT_INGEST_KEY={key}",
+              "-v", f"{os.path.abspath('../deploy/otel-collector/otel-collector-config.yaml')}:/etc/otelcol-contrib/config.yaml:ro",
+              "otel/opentelemetry-collector-contrib:latest"
+          ])
+          time.sleep(5)
+          from opentelemetry import trace
+          from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+          from opentelemetry.sdk.resources import Resource, SERVICE_NAME
+          from opentelemetry.sdk.trace import TracerProvider
+          from opentelemetry.sdk.trace.export import BatchSpanProcessor
+          tp = TracerProvider(resource=Resource.create({SERVICE_NAME: "ci-collector-app"}))
+          tp.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint="http://127.0.0.1:4318/v1/traces")))
+          with tp.get_tracer("ci").start_as_current_span("collector_e2e_span"):
+              pass
+          tp.force_flush()
+          tp.shutdown()
+          time.sleep(3)
+          v = c.post(f"/api/v1/projects/{proj}/verify-connection", headers=h).json()
+          print("COLLECTOR_E2E:", v)
+          assert v["status"] == "CONNECTED"
+          assert v["persisted_signals"]["traces"] >= 1
+          PY
+          kill $TP_PID || true
+
   frontend:
     name: Frontend Lint, Typecheck & Build
     runs-on: ubuntu-latest

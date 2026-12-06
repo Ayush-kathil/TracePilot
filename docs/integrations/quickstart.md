@@ -25,7 +25,16 @@ TracePilot exposes an authenticated **OTLP/HTTP** ingestion gateway compatible w
 
 ---
 
-## 3. Language SDK Examples
+## 3. Language Support Matrix & SDK Examples
+
+| Integration | Documentation | Local Test | E2E Verified |
+|---|---|---|---|
+| Python | Complete | PASS (FastAPI + 3 signals) | PASS |
+| Node.js | Reference | NOT TESTED live | NOT TESTED |
+| Java | Reference | NOT TESTED live | NOT TESTED |
+| Go | Reference | BLOCKED (no Go toolchain) | NOT TESTED |
+| .NET | Reference | NOT TESTED live | NOT TESTED |
+| OpenTelemetry Collector | Complete | YAML only (no Docker on Windows host) | Configured in CI |
 
 Tested reference implementations are located in `examples/`:
 
