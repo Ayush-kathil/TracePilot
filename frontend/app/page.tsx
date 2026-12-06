@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
-import { api, HealthStatus, ServiceItem } from "@/lib/api";
+import { api, HealthStatus, IncidentOverviewStats, ServiceItem } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export default function OverviewPage() {
@@ -11,6 +11,7 @@ export default function OverviewPage() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [services, setServices] = useState<ServiceItem[]>([]);
+  const [overview, setOverview] = useState<IncidentOverviewStats | null>(null);
 
   useEffect(() => {
     api
@@ -21,10 +22,15 @@ export default function OverviewPage() {
 
   useEffect(() => {
     if (!token) return;
-    api
-      .listServices(token)
-      .then((res) => setServices(res.items))
-      .catch(() => setServices([]));
+    Promise.all([api.listServices(token), api.getIncidentOverview(token)])
+      .then(([svcRes, ovRes]) => {
+        setServices(svcRes.items);
+        setOverview(ovRes);
+      })
+      .catch(() => {
+        setServices([]);
+        setOverview(null);
+      });
   }, [token]);
 
   return (
@@ -34,15 +40,15 @@ export default function OverviewPage() {
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Overview Dashboard</h1>
             <p className="text-sm text-[var(--text-muted)]">
-              Live system status and registered service catalog
+              Live system health, active incidents, and monitored service catalog
             </p>
           </div>
           <span className="text-xs px-2.5 py-1 rounded-full border border-[var(--border-subtle)]">
-            Phase 1 Foundation
+            Phase 3 Detection & Incidents
           </span>
         </header>
 
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
               Backend API
@@ -51,19 +57,33 @@ export default function OverviewPage() {
               {health ? health.status.toUpperCase() : healthError ? "UNREACHABLE" : "Checking..."}
             </p>
             <p className="text-xs text-[var(--text-muted)] mt-1">
-              {health ? `Environment: ${health.environment}` : healthError ?? "Connecting to /health"}
+              {health ? `DB: ${health.database} · ${health.environment}` : healthError ?? "Connecting"}
             </p>
           </div>
 
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
-              Database
+              Active Incidents
             </p>
             <p className="mt-2 text-lg font-semibold">
-              {health ? health.database.toUpperCase() : "—"}
+              {user && overview ? overview.total_active : "—"}
             </p>
             <p className="text-xs text-[var(--text-muted)] mt-1">
-              PostgreSQL / SQLite async store
+              {user && overview
+                ? `${overview.critical_active} critical · ${overview.high_active} high`
+                : "Sign in to view"}
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+            <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
+              Anomalies (24h)
+            </p>
+            <p className="mt-2 text-lg font-semibold">
+              {user && overview ? overview.recent_anomalies_count : "—"}
+            </p>
+            <p className="text-xs text-[var(--text-muted)] mt-1">
+              {user ? "Detected across all rules" : "Sign in to view"}
             </p>
           </div>
 
@@ -71,15 +91,22 @@ export default function OverviewPage() {
             <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
               Registered Services
             </p>
-            <p className="mt-2 text-lg font-semibold">{user ? services.length : "Sign in"}</p>
+            <p className="mt-2 text-lg font-semibold">{user ? services.length : "—"}</p>
             <p className="text-xs text-[var(--text-muted)] mt-1">
-              {user ? "Live count from /api/v1/services" : "Authenticate to view service catalog"}
+              {user ? "Live count from /api/v1/services" : "Sign in to view"}
             </p>
           </div>
         </section>
 
         <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-          <h2 className="text-base font-semibold mb-3">Monitored Services</h2>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-base font-semibold">Monitored Services</h2>
+            {user && (
+              <Link href="/incidents" className="text-xs text-blue-600 hover:underline">
+                Open Incident Management →
+              </Link>
+            )}
+          </div>
           {loading ? (
             <p className="text-sm text-[var(--text-muted)]">Loading session...</p>
           ) : !user ? (
@@ -88,11 +115,15 @@ export default function OverviewPage() {
               <Link href="/login" className="text-blue-600 hover:underline">
                 sign in
               </Link>{" "}
-              to inspect monitored services.
+              to inspect monitored services and incidents.
             </p>
           ) : services.length === 0 ? (
             <p className="text-sm text-[var(--text-muted)]">
-              No services registered yet. Services will appear as telemetry or catalog entries are added in Phase 2.
+              No services registered yet. Emit a simulator tick in the{" "}
+              <Link href="/explorer" className="text-blue-600 hover:underline">
+                Explorer
+              </Link>{" "}
+              to auto-register services.
             </p>
           ) : (
             <div className="overflow-x-auto">

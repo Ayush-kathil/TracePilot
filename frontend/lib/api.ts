@@ -133,6 +133,116 @@ export interface SimulatorStatus {
   last_error: string | null;
 }
 
+export interface AnomalyItem {
+  id: string;
+  service_id: string;
+  service_name: string;
+  metric_name: string;
+  detector_type: string;
+  observed_value: number;
+  expected_value: number;
+  deviation_magnitude: number;
+  severity: string;
+  confidence: number | null;
+  confidence_rationale: string;
+  detected_at: string;
+  evidence_refs: Array<Record<string, unknown>>;
+  detection_metadata: Record<string, unknown>;
+  is_simulated: boolean;
+  incident_id: string | null;
+}
+
+export interface DetectionExecution {
+  id: string;
+  trigger: string;
+  include_simulated: boolean;
+  services_scanned: number;
+  rules_evaluated: number;
+  anomalies_created: number;
+  incidents_affected: number;
+  errors_count: number;
+  duration_ms: number;
+  started_at: string;
+  completed_at: string | null;
+}
+
+export interface IncidentOverviewStats {
+  total_active: number;
+  open_count: number;
+  acknowledged_count: number;
+  investigating_count: number;
+  resolved_count: number;
+  closed_count: number;
+  critical_active: number;
+  high_active: number;
+  recent_anomalies_count: number;
+}
+
+export interface IncidentSummary {
+  id: string;
+  title: string;
+  service_id: string;
+  service_name: string;
+  signal_name: string;
+  severity: string;
+  status: string;
+  assigned_to_id: string | null;
+  assigned_to_email: string | null;
+  anomaly_count: number;
+  first_detected_at: string;
+  last_detected_at: string;
+  updated_at: string;
+  is_simulated: boolean;
+}
+
+export interface IncidentEventItem {
+  id: string;
+  incident_id: string;
+  event_type: string;
+  actor_id: string | null;
+  from_status: string | null;
+  to_status: string | null;
+  message: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface IncidentNoteItem {
+  id: string;
+  incident_id: string;
+  author_id: string | null;
+  author_email: string;
+  content: string;
+  created_at: string;
+}
+
+export interface IncidentDetail {
+  id: string;
+  title: string;
+  description: string;
+  service_id: string;
+  service_name: string;
+  signal_name: string;
+  severity: string;
+  status: string;
+  dedup_key: string;
+  assigned_to_id: string | null;
+  assigned_to_email: string | null;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+  closed_at: string | null;
+  resolution_summary: string;
+  first_detected_at: string;
+  last_detected_at: string;
+  correlation_metadata: Record<string, unknown>;
+  is_simulated: boolean;
+  created_at: string;
+  updated_at: string;
+  anomalies: AnomalyItem[];
+  events: IncidentEventItem[];
+  notes: IncidentNoteItem[];
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -264,4 +374,95 @@ export const api = {
     request<SimulatorStatus>("/api/v1/simulator/stop", { method: "POST" }, token),
   emitNormalTick: (token: string) =>
     request<Record<string, number>>("/api/v1/simulator/tick", { method: "POST" }, token),
+  getIncidentOverview: (token: string) =>
+    request<IncidentOverviewStats>("/api/v1/incidents/overview", {}, token),
+  listIncidents: (
+    token: string,
+    params: {
+      status?: string;
+      severity?: string;
+      service_name?: string;
+      search?: string;
+      is_simulated?: boolean;
+      limit?: number;
+      offset?: number;
+    } = {}
+  ) =>
+    request<PaginatedResponse<IncidentSummary>>(
+      `/api/v1/incidents${buildQuery(params)}`,
+      {},
+      token
+    ),
+  getIncidentDetail: (token: string, id: string) =>
+    request<IncidentDetail>(`/api/v1/incidents/${encodeURIComponent(id)}`, {}, token),
+  createIncident: (
+    token: string,
+    payload: {
+      title: string;
+      description: string;
+      service_name: string;
+      severity: string;
+    }
+  ) =>
+    request<IncidentDetail>(
+      "/api/v1/incidents",
+      { method: "POST", body: JSON.stringify(payload) },
+      token
+    ),
+  acknowledgeIncident: (token: string, id: string) =>
+    request<IncidentDetail>(
+      `/api/v1/incidents/${encodeURIComponent(id)}/acknowledge`,
+      { method: "POST" },
+      token
+    ),
+  updateIncidentStatus: (token: string, id: string, status: string, reason = "") =>
+    request<IncidentDetail>(
+      `/api/v1/incidents/${encodeURIComponent(id)}/status`,
+      { method: "PATCH", body: JSON.stringify({ status, reason }) },
+      token
+    ),
+  addIncidentNote: (token: string, id: string, content: string) =>
+    request<IncidentNoteItem>(
+      `/api/v1/incidents/${encodeURIComponent(id)}/notes`,
+      { method: "POST", body: JSON.stringify({ content }) },
+      token
+    ),
+  resolveIncident: (token: string, id: string, resolutionSummary: string) =>
+    request<IncidentDetail>(
+      `/api/v1/incidents/${encodeURIComponent(id)}/resolve`,
+      {
+        method: "POST",
+        body: JSON.stringify({ resolution_summary: resolutionSummary }),
+      },
+      token
+    ),
+  closeIncident: (token: string, id: string) =>
+    request<IncidentDetail>(
+      `/api/v1/incidents/${encodeURIComponent(id)}/close`,
+      { method: "POST" },
+      token
+    ),
+  listDetections: (
+    token: string,
+    params: {
+      service_name?: string;
+      severity?: string;
+      limit?: number;
+      offset?: number;
+    } = {}
+  ) =>
+    request<PaginatedResponse<AnomalyItem>>(
+      `/api/v1/detections${buildQuery(params)}`,
+      {},
+      token
+    ),
+  runDetection: (token: string, includeSimulated = true) =>
+    request<DetectionExecution>(
+      "/api/v1/detection/run",
+      {
+        method: "POST",
+        body: JSON.stringify({ include_simulated: includeSimulated }),
+      },
+      token
+    ),
 };
