@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { AnimatedModal } from "./Motion";
 
 interface ConfirmationDialogProps {
   open: boolean;
@@ -32,16 +33,14 @@ export function ConfirmationDialog({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onCancel]);
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-canvas/40"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-dialog-title"
-    >
-      <div className="w-full max-w-md bg-surface border border-outline rounded-[20px] p-6 shadow-sm space-y-4">
+    <AnimatedModal open={open} onClose={onCancel} maxWidth="max-w-md">
+      <div
+        className="p-6 space-y-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-dialog-title"
+      >
         <div className="space-y-1.5">
           <h2 id="confirm-dialog-title" className="text-[15px] font-semibold text-on-surface">
             {title}
@@ -69,6 +68,6 @@ export function ConfirmationDialog({
           </button>
         </div>
       </div>
-    </div>
+    </AnimatedModal>
   );
 }

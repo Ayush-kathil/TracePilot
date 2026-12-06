@@ -2,10 +2,12 @@
 
 import asyncio
 import contextlib
+import uuid
 
 from app.core.logging import get_logger
 from app.db.session import get_session_factory
 from app.detection.engine import run_detection_cycle
+from app.otlp.limiter import get_redis_client
 
 logger = get_logger(__name__)
 
@@ -49,6 +51,19 @@ class DetectionScheduler:
                 continue
 
             async with self._lock:
+                redis_client = get_redis_client()
+                lock_key = "tracepilot:detection:cycle_lock"
+                instance_id = str(uuid.uuid4())
+                if redis_client is not None:
+                    try:
+                        acquired = await redis_client.set(
+                            lock_key, instance_id, nx=True, ex=max(interval_seconds - 1, 5)
+                        )
+                        if not acquired:
+                            logger.debug("detection_scheduler_skipped_remote_lock")
+                            continue
+                    except Exception:
+                        logger.warning("detection_scheduler_redis_lock_failed")
                 try:
                     factory = get_session_factory()
                     async with factory() as session:

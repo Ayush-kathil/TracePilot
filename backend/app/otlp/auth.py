@@ -1,7 +1,6 @@
-"""Authentication, rate limiting, quota enforcement, and TLS guard for OTLP ingestion."""
+"""Authentication, trusted-proxy TLS guard, rate limiting, and quota for OTLP ingestion."""
 
-import time
-from collections import defaultdict, deque
+import ipaddress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -11,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.otlp.limiter import RateLimitBackendUnavailableError, otlp_limiter
 from app.tenants.models import (
     IngestionRecord,
     IntegrationCredential,
@@ -30,40 +30,51 @@ class IngestPrincipal:
     project_environment: str
     credential_id: str
     daily_quota_events: int
+    daily_used_baseline: int
     client_ip: str
 
 
-class _SlidingWindowRateLimiter:
-    """Thread/async-safe in-memory per-credential sliding-window rate limiter."""
-
-    def __init__(self) -> None:
-        self._buckets: dict[str, deque[float]] = defaultdict(deque)
-
-    def allow(self, key: str, limit_per_minute: int) -> bool:
-        now = time.monotonic()
-        cutoff = now - 60.0
-        bucket = self._buckets[key]
-        while bucket and bucket[0] < cutoff:
-            bucket.popleft()
-        if len(bucket) >= limit_per_minute:
-            return False
-        bucket.append(now)
-        return True
-
-    def clear(self) -> None:
-        self._buckets.clear()
-
-
-otlp_rate_limiter = _SlidingWindowRateLimiter()
+def _is_trusted_proxy(peer_ip: str, trusted_proxies_csv: str) -> bool:
+    """Return True only when peer_ip matches a configured TRUSTED_PROXIES IP or CIDR."""
+    if not trusted_proxies_csv.strip() or not peer_ip or peer_ip == "unknown":
+        return False
+    try:
+        addr = ipaddress.ip_address(peer_ip)
+    except ValueError:
+        return False
+    for raw in trusted_proxies_csv.split(","):
+        entry = raw.strip()
+        if not entry:
+            continue
+        try:
+            if "/" in entry:
+                if addr in ipaddress.ip_network(entry, strict=False):
+                    return True
+            elif addr == ipaddress.ip_address(entry):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def _extract_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
-    if request.client and request.client.host:
-        return request.client.host[:64]
-    return "unknown"
+    settings = get_settings()
+    peer_ip = request.client.host if request.client and request.client.host else "unknown"
+    if _is_trusted_proxy(peer_ip, settings.trusted_proxies):
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip()[:64]
+    return peer_ip[:64]
+
+
+def _extract_effective_scheme(request: Request) -> str:
+    settings = get_settings()
+    peer_ip = request.client.host if request.client and request.client.host else "unknown"
+    if _is_trusted_proxy(peer_ip, settings.trusted_proxies):
+        proto = request.headers.get("x-forwarded-proto")
+        if proto:
+            return proto.split(",")[0].strip().lower()
+    return request.url.scheme.lower()
 
 
 def _extract_ingest_token(request: Request) -> str | None:
@@ -110,8 +121,8 @@ async def authenticate_otlp_request(
     client_ip = _extract_client_ip(request)
 
     if settings.otlp_require_tls:
-        proto = request.headers.get("x-forwarded-proto", request.url.scheme).lower()
-        if proto != "https":
+        scheme = _extract_effective_scheme(request)
+        if scheme != "https":
             await _record_security_event(
                 db,
                 event_type="insecure_transport_blocked",
@@ -205,7 +216,20 @@ async def authenticate_otlp_request(
             detail="Ingestion disabled for this project or credential",
         )
 
-    if not otlp_rate_limiter.allow(cred.id, settings.otlp_rate_limit_per_minute):
+    try:
+        cred_allowed = await otlp_limiter.allow_rate(
+            f"cred:{cred.id}", settings.otlp_rate_limit_per_minute
+        )
+        org_allowed = await otlp_limiter.allow_rate(
+            f"org:{org.id}", settings.otlp_rate_limit_per_minute * 5
+        )
+    except RateLimitBackendUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+    if not cred_allowed or not org_allowed:
         await _record_security_event(
             db,
             event_type="rate_limit_exceeded",
@@ -254,5 +278,6 @@ async def authenticate_otlp_request(
         project_environment=project.environment,
         credential_id=cred.id,
         daily_quota_events=org.daily_quota_events,
+        daily_used_baseline=daily_used,
         client_ip=client_ip,
     )

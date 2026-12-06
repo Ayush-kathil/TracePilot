@@ -26,6 +26,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/ui/Badge";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { AnimatedAccordion, AnimatedToast, PageFadeIn } from "@/components/ui/Motion";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState, ErrorState, LoadingSkeleton, SignInPrompt } from "@/components/ui/StateViews";
 import {
@@ -435,12 +436,13 @@ export default function IntegrationsPage() {
           }
         />
 
-        {toast && (
-          <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-status-healthy/40 bg-bg-surface px-4 py-2.5 text-xs font-medium text-text-primary shadow-lg">
-            <CheckCircle2 className="h-4 w-4 text-status-healthy" />
-            {toast}
-          </div>
-        )}
+        <AnimatedToast
+          visible={Boolean(toast)}
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-status-healthy/40 bg-bg-surface px-4 py-2.5 text-xs font-medium text-text-primary shadow-lg"
+        >
+          <CheckCircle2 className="h-4 w-4 text-status-healthy" />
+          {toast}
+        </AnimatedToast>
 
         {error && <ErrorState message={error} onRetry={() => void loadAll()} />}
 
@@ -546,7 +548,7 @@ export default function IntegrationsPage() {
           </div>
         ) : (
           /* 5-STEP ONBOARDING WIZARD */
-          <div className="space-y-6">
+          <PageFadeIn keyProp={step} className="space-y-6">
             {/* Simple 5-Step Progress Indicator */}
             <nav aria-label="Onboarding progress" className="rounded-xl border border-border-default bg-bg-surface p-3 shadow-card">
               <ol className="grid grid-cols-5 gap-2">
@@ -1109,7 +1111,7 @@ TENANT-SCOPED STORAGE -> TRACEPILOT EXPLORER`}
                         <span>Advanced settings (Zero-code Python &amp; OTLP details)</span>
                         <ChevronDown className="h-3.5 w-3.5" />
                       </button>
-                      {showAdvanced && (
+                      <AnimatedAccordion open={showAdvanced}>
                         <div className="mt-2 space-y-1.5 text-xs text-text-secondary">
                           <p>Dependencies: {artifacts.dependencies}</p>
                           <p>
@@ -1119,7 +1121,7 @@ TENANT-SCOPED STORAGE -> TRACEPILOT EXPLORER`}
                             <code className="font-mono">OTEL_EXPORTER_OTLP_HEADERS=&quot;Authorization=Bearer ...&quot;</code>.
                           </p>
                         </div>
-                      )}
+                      </AnimatedAccordion>
                     </div>
 
                     <div className="rounded-lg border border-border-subtle p-3">
@@ -1131,13 +1133,13 @@ TENANT-SCOPED STORAGE -> TRACEPILOT EXPLORER`}
                         <span>Having trouble?</span>
                         <ChevronDown className="h-3.5 w-3.5" />
                       </button>
-                      {showTrouble && (
+                      <AnimatedAccordion open={showTrouble}>
                         <ul className="mt-2 list-disc pl-4 space-y-1 text-xs text-text-secondary">
                           <li>401: Check your <code className="font-mono">tp_ing_</code> key is active and not revoked.</li>
                           <li>403: Ensure HTTPS when <code className="font-mono">OTLP_REQUIRE_TLS=true</code>.</li>
                           <li>Need CLI diagnostics? Run <code className="font-mono">npx @tracepilot/cli doctor</code>.</li>
                         </ul>
-                      )}
+                      </AnimatedAccordion>
                     </div>
                   </div>
 
@@ -1287,7 +1289,7 @@ TENANT-SCOPED STORAGE -> TRACEPILOT EXPLORER`}
                 </div>
               </section>
             )}
-          </div>
+          </PageFadeIn>
         )}
       </div>
 

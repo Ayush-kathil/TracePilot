@@ -4,11 +4,19 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceResponse
+from google.protobuf.json_format import MessageToJson
+from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
+    ExportLogsPartialSuccess,
+    ExportLogsServiceResponse,
+)
 from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
+    ExportMetricsPartialSuccess,
     ExportMetricsServiceResponse,
 )
-from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceResponse
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
+    ExportTracePartialSuccess,
+    ExportTraceServiceResponse,
+)
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +31,7 @@ from app.otlp.decoder import (
     decode_otlp_traces,
     decompress_if_gzip,
 )
+from app.otlp.limiter import RateLimitBackendUnavailableError, otlp_limiter
 from app.telemetry.exceptions import BatchLimitExceededError
 from app.telemetry.ingestion import ingest_logs, ingest_metrics, ingest_traces
 from app.tenants.models import IngestionRecord, IntegrationCredential, IntegrationSecurityEvent
@@ -30,15 +39,53 @@ from app.tenants.models import IngestionRecord, IntegrationCredential, Integrati
 router = APIRouter(prefix="/v1", tags=["otlp"])
 
 
-def _build_otlp_response(protocol: str, resp_cls: type[Any]) -> Response:
+def _build_otlp_response(
+    protocol: str,
+    signal_type: str,
+    *,
+    rejected: int = 0,
+    error_message: str = "",
+) -> Response:
+    """Build official OTLP/HTTP response with partial_success semantics."""
+    if signal_type == "traces":
+        resp: Any = (
+            ExportTraceServiceResponse(
+                partial_success=ExportTracePartialSuccess(
+                    rejected_spans=rejected, error_message=error_message[:500]
+                )
+            )
+            if rejected > 0
+            else ExportTraceServiceResponse()
+        )
+    elif signal_type == "metrics":
+        resp = (
+            ExportMetricsServiceResponse(
+                partial_success=ExportMetricsPartialSuccess(
+                    rejected_data_points=rejected, error_message=error_message[:500]
+                )
+            )
+            if rejected > 0
+            else ExportMetricsServiceResponse()
+        )
+    else:
+        resp = (
+            ExportLogsServiceResponse(
+                partial_success=ExportLogsPartialSuccess(
+                    rejected_log_records=rejected, error_message=error_message[:500]
+                )
+            )
+            if rejected > 0
+            else ExportLogsServiceResponse()
+        )
+
     if protocol == "otlp_http_protobuf":
         return Response(
-            content=resp_cls().SerializeToString(),
+            content=resp.SerializeToString(),
             media_type="application/x-protobuf",
             status_code=status.HTTP_200_OK,
         )
     return Response(
-        content="{}",
+        content=MessageToJson(resp) if rejected > 0 else "{}",
         media_type="application/json",
         status_code=status.HTTP_200_OK,
     )
@@ -52,7 +99,6 @@ async def _handle_otlp_signal(
     signal_type: str,
     decoder: Any,
     ingestor: Any,
-    resp_cls: type[Any],
 ) -> Response:
     settings = get_settings()
     raw_body = await request.body()
@@ -125,7 +171,38 @@ async def _handle_otlp_signal(
             )
         )
         await db.commit()
-        return _build_otlp_response(protocol, resp_cls)
+        return _build_otlp_response(protocol, signal_type)
+
+    # Atomically reserve daily quota before ingesting batch
+    try:
+        reserved = await otlp_limiter.check_and_reserve_quota(
+            principal.organization_id,
+            len(records),
+            principal.daily_quota_events,
+            baseline_used=principal.daily_used_baseline,
+        )
+    except RateLimitBackendUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+
+    if not reserved:
+        db.add(
+            IntegrationSecurityEvent(
+                organization_id=principal.organization_id,
+                project_id=principal.project_id,
+                credential_id=principal.credential_id,
+                event_type="daily_quota_exceeded",
+                severity="error",
+                detail=f"Daily event quota ({principal.daily_quota_events}) exceeded",
+                client_ip=principal.client_ip,
+            )
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Organization daily ingestion quota exceeded",
+        )
 
     try:
         result = await ingestor(
@@ -135,6 +212,7 @@ async def _handle_otlp_signal(
             project_id=principal.project_id,
         )
     except BatchLimitExceededError as exc:
+        await otlp_limiter.refund_quota(principal.organization_id, len(records))
         db.add(
             IngestionRecord(
                 organization_id=principal.organization_id,
@@ -150,7 +228,14 @@ async def _handle_otlp_signal(
         )
         await db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception:
+        await otlp_limiter.refund_quota(principal.organization_id, len(records))
+        raise
 
+    if result.rejected > 0:
+        await otlp_limiter.refund_quota(principal.organization_id, result.rejected)
+
+    error_summary = "; ".join(result.errors) if result.errors else ""
     db.add(
         IngestionRecord(
             organization_id=principal.organization_id,
@@ -163,20 +248,30 @@ async def _handle_otlp_signal(
             redacted_count=result.redacted,
             payload_bytes=len(raw_body),
             status=result.status,
-            error_message="; ".join(result.errors) if result.errors else None,
+            error_message=error_summary or None,
             client_ip=principal.client_ip,
         )
     )
-    await db.execute(
-        update(IntegrationCredential)
-        .where(IntegrationCredential.id == principal.credential_id)
-        .values(
-            last_used_at=datetime.now(UTC),
-            ingested_events_count=IntegrationCredential.ingested_events_count + result.accepted,
+    if result.accepted > 0:
+        await db.execute(
+            update(IntegrationCredential)
+            .where(IntegrationCredential.id == principal.credential_id)
+            .values(
+                last_used_at=datetime.now(UTC),
+                ingested_events_count=IntegrationCredential.ingested_events_count + result.accepted,
+            )
         )
-    )
     await db.commit()
-    return _build_otlp_response(protocol, resp_cls)
+
+    if result.accepted == 0 and result.rejected > 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"All {result.rejected} records rejected: {error_summary}",
+        )
+
+    return _build_otlp_response(
+        protocol, signal_type, rejected=result.rejected, error_message=error_summary
+    )
 
 
 @router.post("/traces")
@@ -193,7 +288,6 @@ async def otlp_ingest_traces(
         signal_type="traces",
         decoder=decode_otlp_traces,
         ingestor=ingest_traces,
-        resp_cls=ExportTraceServiceResponse,
     )
 
 
@@ -211,7 +305,6 @@ async def otlp_ingest_metrics(
         signal_type="metrics",
         decoder=decode_otlp_metrics,
         ingestor=ingest_metrics,
-        resp_cls=ExportMetricsServiceResponse,
     )
 
 
@@ -229,5 +322,4 @@ async def otlp_ingest_logs(
         signal_type="logs",
         decoder=decode_otlp_logs,
         ingestor=ingest_logs,
-        resp_cls=ExportLogsServiceResponse,
     )

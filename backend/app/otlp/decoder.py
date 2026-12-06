@@ -1,6 +1,6 @@
 """OTLP/HTTP protobuf & JSON decoders mapping OTLP signals to TracePilot records."""
 
-import gzip
+import zlib
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,20 +23,42 @@ class OtlpPayloadTooLargeError(ValueError):
 
 
 def decompress_if_gzip(raw_body: bytes, content_encoding: str, max_bytes: int) -> bytes:
-    """Safely decompress gzip OTLP bodies with bounded output size."""
+    """Safely stream-decompress gzip OTLP bodies with strict memory bounds (anti-zip-bomb)."""
     if len(raw_body) > max_bytes:
         raise OtlpPayloadTooLargeError(
             f"Payload size {len(raw_body)} exceeds maximum {max_bytes} bytes"
         )
     if "gzip" not in content_encoding.lower():
         return raw_body
+
+    max_decompressed = max_bytes * 4
+    decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    chunks: list[bytes] = []
+    total_size = 0
+    chunk_size = 65_536
+
     try:
-        decompressed = gzip.decompress(raw_body)
-    except (OSError, EOFError) as exc:
+        for offset in range(0, len(raw_body), chunk_size):
+            part = raw_body[offset : offset + chunk_size]
+            out = decompressor.decompress(part, max_decompressed - total_size + 1)
+            total_size += len(out)
+            if total_size > max_decompressed or decompressor.unconsumed_tail:
+                raise OtlpPayloadTooLargeError("Decompressed OTLP payload exceeds safety limit")
+            if out:
+                chunks.append(out)
+
+        tail = decompressor.flush(max_decompressed - total_size + 1)
+        total_size += len(tail)
+        if total_size > max_decompressed or not decompressor.eof:
+            raise OtlpPayloadTooLargeError("Decompressed OTLP payload exceeds safety limit")
+        if tail:
+            chunks.append(tail)
+    except OtlpPayloadTooLargeError:
+        raise
+    except zlib.error as exc:
         raise OtlpDecodeError("Invalid gzip-compressed OTLP payload") from exc
-    if len(decompressed) > max_bytes * 4:
-        raise OtlpPayloadTooLargeError("Decompressed OTLP payload exceeds safety limit")
-    return decompressed
+
+    return b"".join(chunks)
 
 
 def _any_value_to_python(val: AnyValue) -> Any:

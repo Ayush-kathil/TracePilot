@@ -7,7 +7,7 @@ from sqlalchemy import update
 
 from app.core.config import get_settings
 from app.db.session import get_session_factory
-from app.otlp.auth import otlp_rate_limiter
+from app.otlp.limiter import otlp_limiter
 from app.tenants.models import IntegrationCredential, Organization
 
 
@@ -184,11 +184,12 @@ async def test_multi_tenant_idor_and_credential_lifecycle(client: AsyncClient) -
 async def test_otlp_payload_limits_rate_limit_quota_tls_and_redaction(
     client: AsyncClient,
 ) -> None:
-    otlp_rate_limiter.clear()
+    otlp_limiter.clear()
     settings = get_settings()
     orig_max_bytes = settings.max_payload_bytes
     orig_rate = settings.otlp_rate_limit_per_minute
     orig_tls = settings.otlp_require_tls
+    orig_proxies = settings.trusted_proxies
 
     try:
         token = await _register_and_login(client, "sec_otlp@example.com", "StrongPass!123")
@@ -271,8 +272,9 @@ async def test_otlp_payload_limits_rate_limit_quota_tls_and_redaction(
         assert oversized.status_code == 413
         settings.max_payload_bytes = orig_max_bytes
 
-        # TLS enforcement -> 403 without https, 200 with x-forwarded-proto: https
+        # TLS enforcement -> 403 without trusted proxy, 200 with trusted proxy + x-forwarded-proto
         settings.otlp_require_tls = True
+        settings.trusted_proxies = ""
         assert (
             await client.post("/v1/logs", content=b"{}", headers=ingest_headers)
         ).status_code == 403
@@ -282,8 +284,17 @@ async def test_otlp_payload_limits_rate_limit_quota_tls_and_redaction(
                 content=b"{}",
                 headers={**ingest_headers, "X-Forwarded-Proto": "https"},
             )
+        ).status_code == 403
+        settings.trusted_proxies = "127.0.0.1,::1"
+        assert (
+            await client.post(
+                "/v1/logs",
+                content=b"{}",
+                headers={**ingest_headers, "X-Forwarded-Proto": "https"},
+            )
         ).status_code == 200
         settings.otlp_require_tls = False
+        settings.trusted_proxies = orig_proxies
 
         # Daily quota enforcement -> 429
         async with get_session_factory()() as session:
@@ -303,7 +314,7 @@ async def test_otlp_payload_limits_rate_limit_quota_tls_and_redaction(
                 .values(daily_quota_events=100_000)
             )
             await session.commit()
-        otlp_rate_limiter.clear()
+        otlp_limiter.clear()
         settings.otlp_rate_limit_per_minute = 2
         assert (
             await client.post("/v1/logs", content=b"{}", headers=ingest_headers)
@@ -318,4 +329,5 @@ async def test_otlp_payload_limits_rate_limit_quota_tls_and_redaction(
         settings.max_payload_bytes = orig_max_bytes
         settings.otlp_rate_limit_per_minute = orig_rate
         settings.otlp_require_tls = orig_tls
-        otlp_rate_limiter.clear()
+        settings.trusted_proxies = orig_proxies
+        otlp_limiter.clear()

@@ -100,7 +100,16 @@ def create_app() -> FastAPI:
         )
 
     @app.get("/metrics", include_in_schema=False)
-    async def prometheus_metrics() -> Response:
+    async def prometheus_metrics(request: Request) -> Response:
+        if settings.metrics_auth_token:
+            auth = request.headers.get("authorization", "")
+            if auth != f"Bearer {settings.metrics_auth_token}":
+                return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+        elif settings.app_env == "production":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "METRICS_AUTH_TOKEN required in production"},
+            )
         return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     app.include_router(health.router)
