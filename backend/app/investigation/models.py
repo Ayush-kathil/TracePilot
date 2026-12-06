@@ -162,7 +162,9 @@ class InvestigationFinding(Base):
     title: Mapped[str] = mapped_column(String(240), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     supporting_evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    contradicting_evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    contradicting_evidence_ids: Mapped[list[str]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     rank: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -192,7 +194,9 @@ class InvestigationRootCause(Base):
     hypothesis: Mapped[str] = mapped_column(Text, nullable=False)
     affected_component: Mapped[str] = mapped_column(String(120), nullable=False)
     supporting_evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    contradicting_evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    contradicting_evidence_ids: Mapped[list[str]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
     reasoning_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
     confidence_category: Mapped[str] = mapped_column(String(32), nullable=False)
     confidence_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
