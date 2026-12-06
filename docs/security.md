@@ -25,3 +25,9 @@
 - **Read-Only Tooling**: Investigation tools are strictly read-only, time-bounded, and result-capped; the LLM has zero access to SQL, shell, Python eval, or arbitrary HTTP.
 - **Evidence Grounding**: `validate_and_ground_analysis()` strips any fabricated evidence IDs and downgrades ungrounded hypotheses to `INSUFFICIENT_EVIDENCE`.
 - **Upload Validation**: Knowledge Base uploads enforce `.md`/`.txt`/`.pdf` extension allowlisting, 5 MiB size limit (HTTP 413), SHA-256 deduplication, and never execute uploaded files.
+
+## Controlled Remediation Security (Phase 5)
+- **Strict Action Allowlist**: Only predefined actions in `ACTION_REGISTRY` can be proposed or executed; arbitrary shell, Python, SQL, or HTTP commands are prohibited.
+- **Human-in-the-Loop Gate**: Proposals cannot execute without an explicit `APPROVED` record from an authorized `admin` or `sre` user; duplicate approval replay and expired/rejected executions are blocked.
+- **Critical Action Guard**: `CRITICAL` actions (`CRITICAL_INFRA_CHANGE`) are non-executable and blocked from automated execution even if approved.
+- **Simulator-Only Scope**: Phase 5 executes actions strictly against the isolated synthetic simulator (`LOGICAL_SERVICES`), never against external production infrastructure.

@@ -75,3 +75,16 @@ All `/api/v1/*` endpoints require a Bearer JWT token unless noted.
 - `DELETE /api/v1/knowledge/documents/{document_id}` (`admin`, `sre`) — Delete document and chunks.
 - `POST /api/v1/knowledge/documents/{document_id}/reindex` (`admin`, `sre`, `engineer`) — Re-chunk and re-embed document.
 - `POST /api/v1/knowledge/search` — Semantic search returning source-attributed chunks.
+
+## Controlled Remediation & Verification (`/api/v1`)
+- `POST /api/v1/incidents/{incident_id}/remediations` (`admin`, `sre`, `engineer`) — Generate risk-assessed proposal.
+- `GET /api/v1/remediations` — Paginated list of proposals (`incident_id`, `status`).
+- `GET /api/v1/remediations/{proposal_id}` — Full proposal detail, approvals, executions, events, and verification.
+- `POST /api/v1/remediations/{proposal_id}/submit` & `/cancel` (`admin`, `sre`, `engineer`).
+- `POST /api/v1/remediations/{proposal_id}/approve` & `/reject` (`admin`, `sre`) — Explicit human approval/rejection.
+- `GET /api/v1/remediations/{proposal_id}/approvals` — Approval decision history.
+- `POST /api/v1/remediations/{proposal_id}/execute` (`admin`, `sre`) — Idempotent simulator execution.
+- `GET /api/v1/remediations/{proposal_id}/executions` & `/{execution_id}` — Execution records.
+- `POST /api/v1/remediations/{proposal_id}/rollback` (`admin`, `sre`) — Execute registered rollback handler.
+- `POST /api/v1/remediations/{proposal_id}/verify` & `GET /verification` — Telemetry-based recovery verification.
+- `GET /api/v1/remediation/policies` & `PUT /api/v1/remediation/policies/{policy_id}` (`admin`, `sre`).

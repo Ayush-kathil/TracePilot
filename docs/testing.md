@@ -53,3 +53,10 @@ Executed via `scripts/benchmark_investigation.py` on Windows 11, Python 3.12.10,
 - **RAG indexing (10 documents)**: `108.4 docs/s` (`92.3 ms` total)
 - **RAG semantic search (`top_k=5`)**: `14.40 ms` (`5 hits`)
 - **Investigation workflow (LangGraph deterministic)**: `142.46 ms` (`steps=6`, `tool_calls=7`, `llm_calls=0`)
+
+## Remediation & Recovery Verification Benchmark (Phase 5)
+Executed via `scripts/benchmark_remediation.py` on Windows 11, Python 3.12.10, SQLite (`aiosqlite`):
+- **Proposal generation**: `6.06 ms`
+- **Approval processing**: `14.91 ms`
+- **Simulator execution (+2 telemetry ticks)**: `53.80 ms`
+- **Recovery verification (`RECOVERED`)**: `31.57 ms`

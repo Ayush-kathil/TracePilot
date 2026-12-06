@@ -37,6 +37,7 @@ async def rollback_execution(
             rollback_action=action.rollback_action,
             target_service=execution.target_service,
             previous_state=execution.previous_state,
+            db=db,
         )
         rb_status = "SUCCEEDED"
         proposal.status = "ROLLED_BACK"

@@ -34,6 +34,15 @@ TracePilot uses SQLAlchemy 2.0 async with Alembic migrations (`backend/migration
 - `investigation_root_causes` — Ranked root-cause hypotheses with confidence categories (`HIGH`, `MEDIUM`, `LOW`, `INSUFFICIENT_EVIDENCE`).
 - `knowledge_documents` & `knowledge_chunks` — SHA-256 deduplicated documents and embedded chunks for RAG retrieval.
 
+### Remediation & Verification Tables (Phase 5)
+- `remediation_policies` — Configurable per-action RBAC, approval, and hourly rate-limit policies.
+- `remediation_proposals` — Risk-assessed proposals with expiration, preconditions, and evidence links.
+- `remediation_approvals` — Human approval/rejection decisions with unique `(proposal_id, approver_id)` replay guard.
+- `remediation_executions` — Idempotent execution records (`idempotency_key` unique) storing `previous_state` and `new_state`.
+- `remediation_execution_events` — Auditable remediation lifecycle timeline.
+- `remediation_rollbacks` — Rollback execution records for rollback-capable actions.
+- `recovery_verifications` & `recovery_observations` — Baseline vs. post-remediation telemetry checks.
+
 ## Retention & Modular Storage
 - `TELEMETRY_RETENTION_HOURS` (default `168` hours / 7 days) controls expiration.
 - `purge_expired_telemetry()` (`POST /api/v1/telemetry/retention/purge`) deletes records older than the cutoff across logs, metrics, and spans.

@@ -46,8 +46,11 @@ class SimulatorManager:
         intensity: float = 1.0,
         seed: int = 42,
         execution_id: str | None = None,
+        db: object | None = None,
     ) -> dict[str, int]:
         """Generate one telemetry tick and route it through the real ingestion pipeline."""
+        from sqlalchemy.ext.asyncio import AsyncSession
+
         logs, metrics, spans = generate_tick_telemetry(
             scenario_name=scenario_name,
             intensity=intensity,
@@ -55,12 +58,18 @@ class SimulatorManager:
             seed=seed,
             execution_id=execution_id,
         )
-        factory = get_session_factory()
-        async with factory() as session:
-            log_res = await ingest_logs(session, logs)
-            metric_res = await ingest_metrics(session, metrics)
-            span_res = await ingest_traces(session, spans)
-            await session.commit()
+        if isinstance(db, AsyncSession):
+            log_res = await ingest_logs(db, logs)
+            metric_res = await ingest_metrics(db, metrics)
+            span_res = await ingest_traces(db, spans)
+            await db.flush()
+        else:
+            factory = get_session_factory()
+            async with factory() as session:
+                log_res = await ingest_logs(session, logs)
+                metric_res = await ingest_metrics(session, metrics)
+                span_res = await ingest_traces(session, spans)
+                await session.commit()
 
         self.state.ticks_emitted += 1
         return {

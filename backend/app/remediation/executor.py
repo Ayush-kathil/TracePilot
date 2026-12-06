@@ -86,6 +86,7 @@ async def execute_proposal(
             target_service=proposal.target_service,
             parameters=proposal.parameters,
             timeout_seconds=action.timeout_seconds,
+            db=db,
         )
         execution.previous_state = prev_state
         execution.new_state = new_state

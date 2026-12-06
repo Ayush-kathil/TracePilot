@@ -68,6 +68,14 @@ Bounded Query APIs & Next.js Explorers (Logs, Metrics, Trace Waterfall)
 - **RAG Pipeline (`app/investigation/retrieval/`)**: Validates `.md`, `.txt`, and `.pdf` uploads (5 MiB limit), chunks with configurable overlap, generates deterministic 128-dim L2-normalized feature-hash embeddings (or optional Ollama embeddings), and searches with service metadata filtering and minimum similarity thresholds.
 - **LLM Provider Abstraction & Fallback (`app/investigation/providers/`, `app/investigation/rca.py`)**: Supports `deterministic` (default, zero external dependencies), `ollama` (`/api/chat` JSON mode), and optional `openai`. If a provider is unavailable, the orchestrator records the error, falls back to deterministic evidence-grounded RCA, and persists status `PARTIAL`. If evidence is sparse (`< 2` telemetry items and no logs/traces), it explicitly reports `"Insufficient evidence to determine a probable root cause."`.
 
+## 6. Phase 5 Controlled Remediation & Recovery Verification
+
+- **Action Registry (`app/remediation/registry.py`)**: Immutable allowlist of registered operations (`RESTART_SERVICE`, `SCALE_SERVICE`, `CLEAR_SIMULATED_CACHE`, `REDUCE_SIMULATED_TRAFFIC`, `RESTORE_SIMULATED_CONFIGURATION`, `RESET_SIMULATED_FAILURE`, plus non-executable `MANUAL_INTERVENTION_REQUIRED`, `NO_ACTION_REQUIRED`, `CRITICAL_INFRA_CHANGE`) with strict parameter validation.
+- **Deterministic Risk Engine (`app/remediation/risk.py`)**: Computes `risk_score = min(1.0, base_action_risk + severity_weight + uncertainty_penalty + prior_failure_penalty)` and maps to `LOW`/`MEDIUM`/`HIGH`/`CRITICAL`, never downgrading below an action's intrinsic minimum risk.
+- **Policy & Approval Gates (`app/remediation/policy.py`, `app/remediation/approval.py`)**: Enforces `PENDING_APPROVAL → APPROVED` human approval, RBAC, proposal expiration, replay protection, and hourly execution limits.
+- **Idempotent Execution & Rollback (`app/remediation/executor.py`, `app/remediation/rollback.py`)**: Executes approved actions strictly against the isolated synthetic simulator (`simulator_executor.py`), emitting 2 post-action telemetry ticks.
+- **Recovery Verification (`app/remediation/verification.py`)**: Compares post-remediation metrics against pre-action baselines; requires `>= 2` healthy observations to report `RECOVERED` (or `INCONCLUSIVE` when telemetry is missing) and transitions the incident to `RESOLVED` **only** when `RECOVERED`.
+
 ## 2. Core Architectural Principles (Refined)
 
 

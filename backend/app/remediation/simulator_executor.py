@@ -17,6 +17,7 @@ async def execute_simulated_action(
     target_service: str,
     parameters: dict[str, Any],
     timeout_seconds: float = 10.0,
+    db: object | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
     """Execute a registered remediation against the isolated synthetic simulator."""
     if target_service not in LOGICAL_SERVICES:
@@ -39,7 +40,7 @@ async def execute_simulated_action(
     # Emit 2 consecutive healthy post-remediation ticks through the real ingestion pipeline
     # so the Recovery Verification Engine observes fresh, real telemetry.
     for _ in range(2):
-        await simulator_manager.emit_single_tick(scenario_name=None, intensity=1.0)
+        await simulator_manager.emit_single_tick(scenario_name=None, intensity=1.0, db=db)
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     if elapsed_ms > timeout_seconds * 1000.0:
@@ -64,6 +65,7 @@ async def execute_simulated_rollback(
     rollback_action: str,
     target_service: str,
     previous_state: dict[str, Any],
+    db: object | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Execute a registered rollback operation on the synthetic simulator."""
     if target_service not in LOGICAL_SERVICES:
@@ -71,7 +73,7 @@ async def execute_simulated_rollback(
             f"Rollback target '{target_service}' is not a valid simulated service"
         )
     # Emit a normal telemetry tick to verify simulator responsiveness after rollback
-    await simulator_manager.emit_single_tick(scenario_name=None, intensity=1.0)
+    await simulator_manager.emit_single_tick(scenario_name=None, intensity=1.0, db=db)
     restored = {
         "target_service": target_service,
         "rollback_action": rollback_action,
