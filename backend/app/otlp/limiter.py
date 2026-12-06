@@ -16,6 +16,7 @@ from app.otlp.metrics import OTLP_REDIS_ERRORS_TOTAL
 logger = get_logger(__name__)
 
 _redis_client: Redis | None = None
+_redis_loop: asyncio.AbstractEventLoop | None = None
 
 # Atomic rate-limit Lua: INCR key and guarantee EXPIRE on first hit
 _RATE_LIMIT_LUA = """
@@ -67,20 +68,26 @@ return new_val
 
 
 def get_redis_client() -> Redis | None:
-    """Return cached async Redis client when REDIS_URL is configured."""
-    global _redis_client
+    """Return async Redis client bound to the current running event loop."""
+    global _redis_client, _redis_loop
     settings = get_settings()
     if not settings.redis_url:
         return None
-    if _redis_client is None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if _redis_client is None or _redis_loop is not loop:
         _redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
+        _redis_loop = loop
     return _redis_client
 
 
 def reset_redis_client() -> None:
     """Clear cached Redis client (used in tests or connection recovery)."""
-    global _redis_client
+    global _redis_client, _redis_loop
     _redis_client = None
+    _redis_loop = None
 
 
 class RateLimitBackendUnavailableError(RuntimeError):

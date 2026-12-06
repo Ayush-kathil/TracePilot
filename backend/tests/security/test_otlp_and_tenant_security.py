@@ -306,7 +306,7 @@ async def test_otlp_payload_limits_rate_limit_quota_tls_and_redaction(
             await client.post("/v1/logs", content=b"{}", headers=ingest_headers)
         ).status_code == 429
 
-        # Restore quota and test rate limit -> 429
+        # Restore quota and test rate limit with a fresh credential -> 429
         async with get_session_factory()() as session:
             await session.execute(
                 update(Organization)
@@ -314,17 +314,19 @@ async def test_otlp_payload_limits_rate_limit_quota_tls_and_redaction(
                 .values(daily_quota_events=100_000)
             )
             await session.commit()
+        rl_key = (
+            await client.post(
+                f"/api/v1/projects/{project_id}/credentials",
+                json={"name": "rl-key"},
+                headers=auth,
+            )
+        ).json()["plaintext_token"]
+        rl_headers = {"Authorization": f"Bearer {rl_key}", "Content-Type": "application/json"}
         otlp_limiter.clear()
         settings.otlp_rate_limit_per_minute = 2
-        assert (
-            await client.post("/v1/logs", content=b"{}", headers=ingest_headers)
-        ).status_code == 200
-        assert (
-            await client.post("/v1/logs", content=b"{}", headers=ingest_headers)
-        ).status_code == 200
-        assert (
-            await client.post("/v1/logs", content=b"{}", headers=ingest_headers)
-        ).status_code == 429
+        assert (await client.post("/v1/logs", content=b"{}", headers=rl_headers)).status_code == 200
+        assert (await client.post("/v1/logs", content=b"{}", headers=rl_headers)).status_code == 200
+        assert (await client.post("/v1/logs", content=b"{}", headers=rl_headers)).status_code == 429
     finally:
         settings.max_payload_bytes = orig_max_bytes
         settings.otlp_rate_limit_per_minute = orig_rate
