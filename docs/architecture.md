@@ -76,6 +76,29 @@ Bounded Query APIs & Next.js Explorers (Logs, Metrics, Trace Waterfall)
 - **Idempotent Execution & Rollback (`app/remediation/executor.py`, `app/remediation/rollback.py`)**: Executes approved actions strictly against the isolated synthetic simulator (`simulator_executor.py`), emitting 2 post-action telemetry ticks.
 - **Recovery Verification (`app/remediation/verification.py`)**: Compares post-remediation metrics against pre-action baselines; requires `>= 2` healthy observations to report `RECOVERED` (or `INCONCLUSIVE` when telemetry is missing) and transitions the incident to `RESOLVED` **only** when `RECOVERED`.
 
+## 7. Phase 6 Frontend Architecture & Stitch UI Integration
+
+- **Design System (`frontend/app/globals.css`, `frontend/app/layout.tsx`)**: Implements the **Precision Minimalism** Stitch design system via Tailwind v4 `@theme` tokens (`#F5F7FA` canvas, `#FFFFFF` surface, `#F0F3F7` secondary, `#4257D6` primary, semantic severity/status palette, `Inter` UI typography, `JetBrains Mono` monospace with `tabular-nums`, and `prefers-reduced-motion` support).
+- **Application Shell & Reusable Primitives (`frontend/components/`)**:
+  - `AppShell.tsx`: Fixed `245px` desktop sidebar (with responsive mobile drawer) and `56px` `TopHeader` featuring dynamic breadcrumbs, global search, and live active incident count badge.
+  - `components/ui/`: `Badge.tsx` (`SeverityBadge`, `StatusBadge`, `Badge`), `MetricCard.tsx`, `PageHeader.tsx`, `StateViews.tsx` (`LoadingState`, `ErrorState`, `EmptyState`), and `ConfirmationDialog.tsx` for destructive or high-risk actions.
+- **Screen-to-API Mapping (14 App Router Routes)**:
+  - `/` (System Overview): `/api/v1/services`, `/api/v1/incidents`, `/api/v1/anomalies`, `/api/v1/telemetry/metrics` (`http_requests_total`, `error_rate`, `http_request_duration_ms`).
+  - `/login`: `/api/v1/auth/login`, `/api/v1/auth/register`.
+  - `/incidents` & `/incidents/[id]`: `/api/v1/incidents/*`, `/api/v1/investigations/*`, `/api/v1/remediations/*`.
+  - `/anomalies`: `/api/v1/anomalies`, `/api/v1/detection/rules/*`, `/api/v1/detection/run`.
+  - `/services`: `/api/v1/services`, `/api/v1/incidents`.
+  - `/explorer` (Logs + Simulator Control): `/api/v1/telemetry/logs`, `/api/v1/simulator/*`.
+  - `/metrics`: `/api/v1/telemetry/metrics`.
+  - `/traces`: `/api/v1/telemetry/traces`.
+  - `/investigation`: `/api/v1/investigations/*`, `/api/v1/incidents`.
+  - `/knowledge`: `/api/v1/knowledge/documents/*`.
+  - `/approvals`: `/api/v1/remediations/*`, `/api/v1/remediation/policies/*`.
+  - `/settings`: `/api/v1/auth/me`, `/api/v1/telemetry/retention/purge`, `/api/v1/remediation/policies/*`, `/api/v1/detection/rules`.
+- **Documented API Gaps (No Fabricated Data)**:
+  1. `GET /api/v1/services` returns service catalog metadata (`name`, `environment`, `owner_team`, `tier`, `health_status`) without aggregated per-service RPS, error rate, or latency; `/` and `/services` display real catalog health and active incident counts without inventing fake metrics.
+  2. No backend endpoint exists for editing global application preferences or runtime LLM provider credentials; `/settings` exposes only backend-supported controls.
+
 ## 2. Core Architectural Principles (Refined)
 
 

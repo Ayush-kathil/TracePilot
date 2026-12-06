@@ -60,3 +60,14 @@ Executed via `scripts/benchmark_remediation.py` on Windows 11, Python 3.12.10, S
 - **Approval processing**: `14.91 ms`
 - **Simulator execution (+2 telemetry ticks)**: `53.80 ms`
 - **Recovery verification (`RECOVERED`)**: `31.57 ms`
+
+## Phase 6 Frontend & Regression Verification
+Executed after final Phase 6 UI commits on Windows 11:
+- **Frontend (`frontend/`)**:
+  - `npm run lint` (`eslint .`): exited `0`
+  - `npm run typecheck` (`tsc --noEmit`): exited `0`
+  - `npm run build` (`next build`): exited `0`, built 14 routes / 15 static+dynamic pages (`/`, `/_not-found`, `/anomalies`, `/approvals`, `/explorer`, `/incidents`, `/incidents/[id]`, `/investigation`, `/knowledge`, `/login`, `/metrics`, `/services`, `/settings`, `/traces`)
+- **Backend (`backend/`)**:
+  - `pytest -v`: `47 passed` in `32.62s` (all Phases 1–5 unit, integration, and security suites)
+  - `ruff check app tests`: `All checks passed!`
+  - `mypy app`: `Success: no issues found in 91 source files`
