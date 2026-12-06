@@ -4,7 +4,13 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
-import { api, ApiError, IncidentDetail, InvestigationSummary } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  IncidentDetail,
+  InvestigationSummary,
+  RemediationProposalSummary,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export default function IncidentDetailPage() {
@@ -15,7 +21,9 @@ export default function IncidentDetailPage() {
 
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
   const [investigations, setInvestigations] = useState<InvestigationSummary[]>([]);
+  const [remediations, setRemediations] = useState<RemediationProposalSummary[]>([]);
   const [investigating, setInvestigating] = useState(false);
+  const [proposing, setProposing] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [resolutionText, setResolutionText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -26,12 +34,14 @@ export default function IncidentDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const [detail, invRes] = await Promise.all([
+      const [detail, invRes, remRes] = await Promise.all([
         api.getIncidentDetail(token, incidentId),
         api.listInvestigations(token, incidentId),
+        api.listRemediations(token, incidentId),
       ]);
       setIncident(detail);
       setInvestigations(invRes.items);
+      setRemediations(remRes.items);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load incident");
     } finally {
@@ -54,6 +64,20 @@ export default function IncidentDetailPage() {
       setError(err instanceof ApiError ? err.message : "Failed to start investigation");
     } finally {
       setInvestigating(false);
+    }
+  };
+
+  const handleProposeRemediation = async () => {
+    if (!token || !incident) return;
+    setProposing(true);
+    setError(null);
+    try {
+      const prop = await api.createRemediation(token, incident.id);
+      router.push(`/approvals?id=${encodeURIComponent(prop.id)}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to propose remediation");
+    } finally {
+      setProposing(false);
     }
   };
 
@@ -174,6 +198,14 @@ export default function IncidentDetailPage() {
                 >
                   {investigating ? "Investigating..." : "Investigate Incident"}
                 </button>
+                <button
+                  type="button"
+                  onClick={handleProposeRemediation}
+                  disabled={proposing}
+                  className="px-3 py-1.5 rounded-md bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 disabled:opacity-50"
+                >
+                  {proposing ? "Generating Proposal..." : "Propose Remediation"}
+                </button>
                 {incident.status === "OPEN" && (
                   <button
                     type="button"
@@ -248,6 +280,37 @@ export default function IncidentDetailPage() {
                         className="text-blue-600 hover:underline font-medium"
                       >
                         Open Workspace →
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+              <h2 className="font-semibold text-sm mb-3">
+                Remediation Proposals ({remediations.length})
+              </h2>
+              {remediations.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  No remediation proposals yet. Click &ldquo;Propose Remediation&rdquo; above.
+                </p>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  {remediations.map((rem) => (
+                    <div
+                      key={rem.id}
+                      className="p-3 rounded border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className="font-semibold">{rem.action_name}</span> · {rem.status} ·
+                        Risk: {rem.risk_category} ({rem.risk_score})
+                      </div>
+                      <Link
+                        href={`/approvals?id=${encodeURIComponent(rem.id)}`}
+                        className="text-blue-600 hover:underline font-medium"
+                      >
+                        Open Approval Centre →
                       </Link>
                     </div>
                   ))}

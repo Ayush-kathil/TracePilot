@@ -345,6 +345,93 @@ export interface KnowledgeSearchHitItem {
   content: string;
 }
 
+export interface RemediationApprovalItem {
+  id: string;
+  proposal_id: string;
+  approver_id: string;
+  approver_email: string;
+  decision: string;
+  reason: string;
+  decided_at: string;
+}
+
+export interface RemediationExecutionItem {
+  id: string;
+  proposal_id: string;
+  idempotency_key: string;
+  action_name: string;
+  target_service: string;
+  status: string;
+  output_summary: string;
+  error_message: string;
+  started_at: string;
+  completed_at: string | null;
+  duration_ms: number;
+}
+
+export interface RecoveryObservationItem {
+  id: string;
+  metric_name: string;
+  baseline_value: number | null;
+  observed_value: number | null;
+  threshold: number;
+  passed: boolean;
+  observed_at: string;
+}
+
+export interface RecoveryVerificationItem {
+  id: string;
+  proposal_id: string;
+  execution_id: string | null;
+  service_name: string;
+  status: string;
+  baseline_metrics: Record<string, number>;
+  post_metrics: Record<string, number>;
+  healthy_observations: number;
+  required_observations: number;
+  evaluation_summary: string;
+  verified_at: string | null;
+  observations: RecoveryObservationItem[];
+}
+
+export interface RemediationEventItem {
+  id: string;
+  proposal_id: string;
+  event_type: string;
+  message: string;
+  created_at: string;
+}
+
+export interface RemediationProposalSummary {
+  id: string;
+  incident_id: string;
+  investigation_id: string | null;
+  action_name: string;
+  target_service: string;
+  risk_category: string;
+  risk_score: number;
+  status: string;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RemediationProposalDetail extends RemediationProposalSummary {
+  parameters: Record<string, unknown>;
+  problem_description: string;
+  expected_outcome: string;
+  evidence_refs: string[];
+  risk_rationale: string;
+  required_permissions: string[];
+  preconditions: string[];
+  verification_criteria: Record<string, unknown>;
+  rollback_strategy: string;
+  approvals: RemediationApprovalItem[];
+  executions: RemediationExecutionItem[];
+  events: RemediationEventItem[];
+  latest_verification: RecoveryVerificationItem | null;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -626,6 +713,50 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ query, service_name: serviceName || undefined, top_k: 5 }),
       },
+      token
+    ),
+  listRemediations: (token: string, incidentId?: string, status?: string) =>
+    request<PaginatedResponse<RemediationProposalSummary>>(
+      `/api/v1/remediations${buildQuery({ incident_id: incidentId, status, limit: 50 })}`,
+      {},
+      token
+    ),
+  getRemediationDetail: (token: string, id: string) =>
+    request<RemediationProposalDetail>(`/api/v1/remediations/${encodeURIComponent(id)}`, {}, token),
+  createRemediation: (token: string, incidentId: string) =>
+    request<RemediationProposalDetail>(
+      `/api/v1/incidents/${encodeURIComponent(incidentId)}/remediations`,
+      { method: "POST", body: JSON.stringify({ auto_submit: true }) },
+      token
+    ),
+  approveRemediation: (token: string, id: string, reason = "") =>
+    request<RemediationProposalDetail>(
+      `/api/v1/remediations/${encodeURIComponent(id)}/approve`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+      token
+    ),
+  rejectRemediation: (token: string, id: string, reason: string) =>
+    request<RemediationProposalDetail>(
+      `/api/v1/remediations/${encodeURIComponent(id)}/reject`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+      token
+    ),
+  executeRemediation: (token: string, id: string) =>
+    request<RemediationExecutionItem>(
+      `/api/v1/remediations/${encodeURIComponent(id)}/execute`,
+      { method: "POST", body: JSON.stringify({}) },
+      token
+    ),
+  verifyRemediation: (token: string, id: string) =>
+    request<RecoveryVerificationItem>(
+      `/api/v1/remediations/${encodeURIComponent(id)}/verify`,
+      { method: "POST" },
+      token
+    ),
+  rollbackRemediation: (token: string, id: string) =>
+    request<Record<string, unknown>>(
+      `/api/v1/remediations/${encodeURIComponent(id)}/rollback`,
+      { method: "POST" },
       token
     ),
 };

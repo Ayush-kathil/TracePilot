@@ -22,7 +22,7 @@ const NAV_ITEMS = [
   { href: "/knowledge", label: "Knowledge Base", icon: Search, phase: "Active" },
   { href: "/explorer", label: "Logs & Metrics Explorer", icon: Activity, phase: "Active" },
   { href: "/traces", label: "Trace Explorer", icon: Search, phase: "Active" },
-  { href: "/approvals", label: "Remediation Approvals", icon: ShieldCheck, phase: "Phase 5" },
+  { href: "/approvals", label: "Remediation Approvals", icon: ShieldCheck, phase: "Active" },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
