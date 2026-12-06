@@ -35,3 +35,15 @@ Executed via `scripts/benchmark_telemetry.py` against an isolated `sqlite+aiosql
 | Metrics batch ingestion | 4,529.5 records/s | 45.855 ms | 48.033 ms | 48.033 ms |
 | Trace spans batch ingestion | 3,777.5 records/s | 54.516 ms | 57.302 ms | 57.302 ms |
 | Log query (`limit=50`) | — | 9.430 ms | 17.701 ms | 17.701 ms |
+
+## Detection Quality Evaluation (Phase 3)
+Executed via `scripts/evaluate_detection.py` on a 300-point labelled synthetic dataset (22 anomalous points covering sudden spikes, gradual ramp + recovery, and isolated outliers; 278 normal seasonal-wave + Gaussian noise points; evaluated across 270 sliding windows on Windows 11, Python 3.12.10):
+
+| Detector | TP | FP | TN | FN | Precision | Recall | F1 | Throughput |
+|---|---|---|---|---|---|---|---|---|
+| `static_threshold` | 22 | 0 | 248 | 0 | 1.000 | 1.000 | 1.000 | 482,919 evals/s |
+| `rolling_zscore` | 12 | 1 | 247 | 10 | 0.923 | 0.545 | 0.686 | 7,213 evals/s |
+| `ewma` | 7 | 3 | 245 | 15 | 0.700 | 0.318 | 0.438 | 8,346 evals/s |
+| `mad` | 22 | 2 | 246 | 0 | 0.917 | 1.000 | 0.957 | 155,360 evals/s |
+
+*Observation*: `rolling_zscore` and `ewma` adapt their baseline when sustained anomalies enter the rolling window, reducing recall on multi-step ramps, whereas `mad` maintains 1.000 recall and 0.957 F1 by resisting historical outliers.

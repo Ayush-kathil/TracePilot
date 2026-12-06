@@ -17,6 +17,15 @@ TracePilot uses SQLAlchemy 2.0 async with Alembic migrations (`backend/migration
 3. `trace_spans` (distributed trace spans)
    - Indexes: `(trace_id)`, `(service_id, start_time)`, `(parent_span_id)`, `(status)`, `(is_simulated)`.
 
+### Detection & Incident Tables (Phase 3)
+- `detection_rules` — Persistent per-signal/service detector configurations with unique `(service_name, metric_name, detector_type)` constraint.
+- `detection_executions` — Audit log of scheduled and manual detection cycles.
+- `anomalies` — Detected anomalies with `observed_value`, `expected_value`, `deviation_magnitude`, `severity`, `confidence`, `confidence_rationale`, `evidence_refs`, and `dedup_key`.
+- `incidents` — Persistent operational incidents (`OPEN`, `ACKNOWLEDGED`, `INVESTIGATING`, `RESOLVED`, `CLOSED`) indexed by `(status, severity)`, `(service_id, status)`, and `dedup_key`.
+- `incident_anomalies` — Many-to-many association linking correlated anomalies to incidents.
+- `incident_events` — Immutable lifecycle timeline events.
+- `incident_notes` — Engineer investigation notes.
+
 ## Retention & Modular Storage
 - `TELEMETRY_RETENTION_HOURS` (default `168` hours / 7 days) controls expiration.
 - `purge_expired_telemetry()` (`POST /api/v1/telemetry/retention/purge`) deletes records older than the cutoff across logs, metrics, and spans.

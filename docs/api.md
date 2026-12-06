@@ -36,3 +36,24 @@ All `/api/v1/*` endpoints require a Bearer JWT token unless noted.
 - `POST /api/v1/simulator/tick` (`admin`, `sre`, `engineer`) — Emit one normal-mode tick through ingestion.
 - `POST /api/v1/simulator/scenarios/{name}/trigger` (`admin`, `sre`, `engineer`) — Start a bounded scenario (`duration_seconds`, `intensity`, `seed`).
 - `POST /api/v1/simulator/stop` (`admin`, `sre`, `engineer`) — Stop active scenario.
+
+## Anomaly Detection (`/api/v1/detection*`)
+- `GET /api/v1/detections` — Paginated list of anomalies (`service_name`, `metric_name`, `detector_type`, `severity`, `is_simulated`).
+- `GET /api/v1/detections/{detection_id}` — Single anomaly record with evidence references.
+- `POST /api/v1/detection/run` (`admin`, `sre`, `engineer`) — Trigger an on-demand detection cycle (`service_name`, `include_simulated`, `lookback_minutes`).
+- `GET /api/v1/detection/rules` — List persistent detection rules.
+- `PUT /api/v1/detection/rules/{rule_id}` (`admin`, `sre`) — Update rule thresholds, windows, or cooldowns.
+
+## Incident Management (`/api/v1/incidents`)
+- `GET /api/v1/incidents/overview` — Live aggregate counts (active, critical, high, acknowledged, resolved, 24h anomalies).
+- `GET /api/v1/incidents` — Paginated incident list (`status`, `severity`, `service_name`, `search`, `is_simulated`).
+- `POST /api/v1/incidents` (`admin`, `sre`, `engineer`) — Manually create an incident.
+- `GET /api/v1/incidents/{incident_id}` — Full incident detail (anomalies, timeline events, notes).
+- `PATCH /api/v1/incidents/{incident_id}/status` (`admin`, `sre`, `engineer`) — Validated status transition.
+- `PATCH /api/v1/incidents/{incident_id}/severity` (`admin`, `sre`) — Update incident severity.
+- `POST /api/v1/incidents/{incident_id}/acknowledge` (`admin`, `sre`, `engineer`) — Acknowledge an `OPEN` incident.
+- `POST /api/v1/incidents/{incident_id}/assign` (`admin`, `sre`) — Assign incident to a user.
+- `POST /api/v1/incidents/{incident_id}/notes` (`admin`, `sre`, `engineer`) — Add an investigation note.
+- `POST /api/v1/incidents/{incident_id}/resolve` (`admin`, `sre`, `engineer`) — Resolve with required `resolution_summary`.
+- `POST /api/v1/incidents/{incident_id}/close` (`admin`, `sre`) — Permanently close an incident.
+- `GET /api/v1/incidents/{incident_id}/events` — Auditable lifecycle event timeline.

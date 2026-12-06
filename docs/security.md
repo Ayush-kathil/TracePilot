@@ -14,3 +14,8 @@
 ## Simulator Isolation
 - All simulator-generated logs, metrics, and spans are tagged `is_simulated=true` and `environment="simulator"`.
 - Simulator memory spike scenarios emit numeric metric values only and never allocate host memory.
+
+## Detection & Incident Lifecycle Security (Phase 3)
+- **RBAC**: `viewer` users have read-only access to detections, rules, and incidents. Creating/acknowledging/resolving incidents or running detection requires `admin`, `sre`, or `engineer`. Updating detection rules, assigning incidents, changing severity, or closing incidents requires `admin` or `sre`.
+- **State Machine Enforcement**: Invalid transitions (e.g., reopening a `CLOSED` incident) are rejected with HTTP 400.
+- **Data-Only Telemetry & Notes**: Incident notes and telemetry messages are stored and rendered as plain text/JSON and are never executed as instructions.

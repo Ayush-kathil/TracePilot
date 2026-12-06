@@ -54,6 +54,12 @@ Bounded Query APIs & Next.js Explorers (Logs, Metrics, Trace Waterfall)
 - `structlog` automatically enriches application logs with active `trace_id` and `span_id`.
 - Note: External OTLP collector export (`OTEL_EXPORTER_OTLP_ENDPOINT`) is configurable; in local native mode without a collector, spans are recorded in-process and ingested traces use `POST /api/v1/telemetry/traces`.
 
+## 4. Phase 3 Anomaly Detection & Incident Management
+
+- **Modular Detectors (`app/detection/detectors.py`)**: `StaticThresholdDetector`, `RollingZScoreDetector`, `EWMADetector`, and `MADDetector` implementing a shared `AnomalyDetector` protocol.
+- **Orchestration & Scheduling (`app/detection/engine.py`, `app/detection/scheduler.py`)**: Evaluates enabled `DetectionRule`s over bounded lookback windows, separates real vs. simulated telemetry streams, enforces per-rule cooldowns, and records `DetectionExecution` audit rows. In-process `DetectionScheduler` uses an `asyncio.Lock` to prevent overlapping runs (single-instance limitation; replaceable by a distributed worker in multi-replica deployments).
+- **Correlation & Lifecycle (`app/incidents/correlator.py`, `app/incidents/lifecycle.py`)**: Groups anomalies deterministically by `service_name + metric_name + is_simulated` within a 30-minute window, escalates severity monotonically, reopens `RESOLVED` incidents if recurring anomalies arrive within 15 minutes, and enforces validated state transitions (`OPEN → ACKNOWLEDGED → INVESTIGATING → RESOLVED → CLOSED`). Note: Correlation is temporal/signal-based; causal root-cause analysis is a Phase 4 responsibility.
+
 ## 2. Core Architectural Principles (Refined)
 
 
