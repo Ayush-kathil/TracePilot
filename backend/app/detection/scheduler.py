@@ -8,6 +8,7 @@ from app.core.logging import get_logger
 from app.db.session import get_session_factory
 from app.detection.engine import run_detection_cycle
 from app.otlp.limiter import get_redis_client
+from app.otlp.metrics import DETECTION_CYCLES_TOTAL
 
 logger = get_logger(__name__)
 
@@ -69,7 +70,9 @@ class DetectionScheduler:
                     async with factory() as session:
                         await run_detection_cycle(session, trigger="scheduled")
                         await session.commit()
+                    DETECTION_CYCLES_TOTAL.labels(status="success").inc()
                 except Exception:
+                    DETECTION_CYCLES_TOTAL.labels(status="error").inc()
                     logger.exception("detection_scheduler_cycle_failed")
 
 

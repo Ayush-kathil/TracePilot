@@ -28,7 +28,7 @@ export const TECH_OPTIONS: TechOption[] = [
     shortCode: "JS",
     description: "Express, NestJS, and Next.js backends using @opentelemetry/sdk-node.",
     methods: "SDK · Collector · HTTP",
-    availability: "Supported",
+    availability: "Reference Config",
     frameworks: ["Express", "NestJS", "Next.js backend", "Other Node.js application"],
   },
   {
@@ -37,7 +37,7 @@ export const TECH_OPTIONS: TechOption[] = [
     shortCode: "JV",
     description: "Spring Boot and JVM services using opentelemetry-exporter-otlp.",
     methods: "SDK · Collector · HTTP",
-    availability: "Supported",
+    availability: "Reference Config",
     frameworks: ["Spring Boot", "Other Java application"],
   },
   {
@@ -46,7 +46,7 @@ export const TECH_OPTIONS: TechOption[] = [
     shortCode: "GO",
     description: "Go HTTP services using go.opentelemetry.io/otel/exporters/otlp.",
     methods: "SDK · Collector · HTTP",
-    availability: "Supported",
+    availability: "Reference Config",
     frameworks: ["Standard Go application", "Other Go application"],
   },
   {
@@ -55,7 +55,7 @@ export const TECH_OPTIONS: TechOption[] = [
     shortCode: "DN",
     description: "ASP.NET Core applications using OpenTelemetry.Exporter.OpenTelemetryProtocol.",
     methods: "SDK · Collector · HTTP",
-    availability: "Supported",
+    availability: "Reference Config",
     frameworks: ["ASP.NET Core", "Other .NET application"],
   },
   {

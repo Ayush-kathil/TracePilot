@@ -9,8 +9,15 @@ from redis.asyncio import Redis
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.otlp.metrics import OTLP_REDIS_ERRORS_TOTAL
 
 logger = get_logger(__name__)
+
+
+def reset_redis_client() -> None:
+    """Clear cached Redis client (used in tests or connection recovery)."""
+    global _redis_client
+    _redis_client = None
 
 _redis_client: Redis | None = None
 
@@ -56,6 +63,7 @@ class DistributedOtlpLimiter:
                     await client.expire(redis_key, 120)
                 return int(count) <= limit_per_minute
             except Exception as exc:
+                OTLP_REDIS_ERRORS_TOTAL.inc()
                 logger.warning("otlp_redis_rate_limit_error", error=str(exc))
                 if not settings.otlp_rate_limit_fail_open and settings.app_env == "production":
                     raise RateLimitBackendUnavailableError(
@@ -93,6 +101,7 @@ class DistributedOtlpLimiter:
                     return False
                 return True
             except Exception as exc:
+                OTLP_REDIS_ERRORS_TOTAL.inc()
                 logger.warning("otlp_redis_quota_error", error=str(exc))
                 if not settings.otlp_rate_limit_fail_open and settings.app_env == "production":
                     raise RateLimitBackendUnavailableError("Quota backend unavailable") from exc

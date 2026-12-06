@@ -11,6 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.otlp.limiter import RateLimitBackendUnavailableError, otlp_limiter
+from app.otlp.metrics import (
+    OTLP_AUTH_FAILURES_TOTAL,
+    OTLP_QUOTA_EXCEEDED_TOTAL,
+    OTLP_RATE_LIMITED_TOTAL,
+)
 from app.tenants.models import (
     IngestionRecord,
     IntegrationCredential,
@@ -98,6 +103,13 @@ async def _record_security_event(
     project_id: str | None = None,
     credential_id: str | None = None,
 ) -> None:
+    if event_type == "rate_limit_exceeded":
+        OTLP_RATE_LIMITED_TOTAL.inc()
+    elif event_type == "daily_quota_exceeded":
+        OTLP_QUOTA_EXCEEDED_TOTAL.inc()
+    else:
+        OTLP_AUTH_FAILURES_TOTAL.labels(reason=event_type).inc()
+
     db.add(
         IntegrationSecurityEvent(
             organization_id=organization_id,

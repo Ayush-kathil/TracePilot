@@ -1,5 +1,6 @@
 """Authenticated OTLP/HTTP endpoints (/v1/traces, /v1/metrics, /v1/logs)."""
 
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -32,6 +33,12 @@ from app.otlp.decoder import (
     decompress_if_gzip,
 )
 from app.otlp.limiter import RateLimitBackendUnavailableError, otlp_limiter
+from app.otlp.metrics import (
+    OTLP_DB_ERRORS_TOTAL,
+    OTLP_EVENTS_TOTAL,
+    OTLP_INGESTION_DURATION_SECONDS,
+    OTLP_REQUESTS_TOTAL,
+)
 from app.telemetry.exceptions import BatchLimitExceededError
 from app.telemetry.ingestion import ingest_logs, ingest_metrics, ingest_traces
 from app.tenants.models import IngestionRecord, IntegrationCredential, IntegrationSecurityEvent
@@ -101,6 +108,7 @@ async def _handle_otlp_signal(
     ingestor: Any,
 ) -> Response:
     settings = get_settings()
+    t0 = time.perf_counter()
     raw_body = await request.body()
     content_type = request.headers.get("content-type", "application/x-protobuf")
     content_encoding = request.headers.get("content-encoding", "")
@@ -229,11 +237,23 @@ async def _handle_otlp_signal(
         await db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except Exception:
+        OTLP_DB_ERRORS_TOTAL.labels(signal=signal_type).inc()
+        OTLP_REQUESTS_TOTAL.labels(signal=signal_type, protocol=protocol, status="500").inc()
+        OTLP_INGESTION_DURATION_SECONDS.labels(signal=signal_type).observe(
+            time.perf_counter() - t0
+        )
         await otlp_limiter.refund_quota(principal.organization_id, len(records))
         raise
 
     if result.rejected > 0:
         await otlp_limiter.refund_quota(principal.organization_id, result.rejected)
+
+    if result.accepted > 0:
+        OTLP_EVENTS_TOTAL.labels(signal=signal_type, outcome="accepted").inc(result.accepted)
+    if result.rejected > 0:
+        OTLP_EVENTS_TOTAL.labels(signal=signal_type, outcome="rejected").inc(result.rejected)
+    if result.redacted > 0:
+        OTLP_EVENTS_TOTAL.labels(signal=signal_type, outcome="redacted").inc(result.redacted)
 
     error_summary = "; ".join(result.errors) if result.errors else ""
     db.add(
@@ -263,12 +283,16 @@ async def _handle_otlp_signal(
         )
     await db.commit()
 
+    OTLP_INGESTION_DURATION_SECONDS.labels(signal=signal_type).observe(time.perf_counter() - t0)
+
     if result.accepted == 0 and result.rejected > 0:
+        OTLP_REQUESTS_TOTAL.labels(signal=signal_type, protocol=protocol, status="400").inc()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"All {result.rejected} records rejected: {error_summary}",
         )
 
+    OTLP_REQUESTS_TOTAL.labels(signal=signal_type, protocol=protocol, status="200").inc()
     return _build_otlp_response(
         protocol, signal_type, rejected=result.rejected, error_message=error_summary
     )

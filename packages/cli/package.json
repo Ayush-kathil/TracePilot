@@ -2,11 +2,21 @@
   "name": "@tracepilot/cli",
   "version": "1.0.0",
   "description": "Official TracePilot Developer CLI for project setup, configuration validation, and diagnostics",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ayush-kathil/TracePilot.git",
+    "directory": "packages/cli"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": ["tracepilot", "opentelemetry", "otlp", "observability", "cli"],
   "type": "module",
   "bin": {
     "tracepilot": "./dist/cli.js"
   },
-  "files": ["dist"],
+  "files": ["dist", "README.md"],
   "scripts": {
     "build": "tsc",
     "test": "node --test dist/test.js"
