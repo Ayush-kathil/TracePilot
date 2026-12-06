@@ -1,0 +1,23 @@
+{
+  "name": "@tracepilot/mcp-server",
+  "version": "1.0.0",
+  "description": "Official TracePilot MCP server for AI coding assistants",
+  "type": "module",
+  "bin": {
+    "tracepilot-mcp": "./dist/server.js"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test dist/test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.11.0",
+    "@tracepilot/integration-core": "file:../integration-core",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Check,
   Copy,
+  Download,
   KeyRound,
   Plus,
   RefreshCw,
@@ -32,6 +33,21 @@ import { useAuth } from "@/lib/auth";
 
 type LanguageKey = "python" | "nodejs" | "java" | "go" | "dotnet";
 type InfraKey = "docker" | "kubernetes" | "linux_vm" | "aws" | "azure";
+type ConnectionMethodKey = "sdk" | "collector" | "rest";
+
+const FRAMEWORKS_BY_LANGUAGE: Record<LanguageKey, string[]> = {
+  python: ["FastAPI", "Django", "Flask", "Generic Python"],
+  nodejs: ["Express", "Next.js", "NestJS", "Generic Node.js"],
+  java: ["Spring Boot", "Generic Java"],
+  go: ["Gin", "net/http"],
+  dotnet: ["ASP.NET Core", "Generic .NET"],
+};
+
+const CONNECTION_METHODS: Array<{ id: ConnectionMethodKey; label: string; desc: string }> = [
+  { id: "sdk", label: "OpenTelemetry SDK", desc: "Direct OTLP/HTTP protobuf export from your app" },
+  { id: "collector", label: "OTel Collector", desc: "Customer-side Collector with batching & PII redaction" },
+  { id: "rest", label: "REST Ingestion API", desc: "Authenticated JSON batch POST to /v1/logs|metrics|traces" },
+];
 
 const LANGUAGES: Array<{ id: LanguageKey; label: string }> = [
   { id: "python", label: "Python" },
@@ -171,7 +187,9 @@ export default function IntegrationsPage() {
   const [newProjEnv, setNewProjEnv] = useState("production");
   const [newProjDesc, setNewProjDesc] = useState("");
   const [language, setLanguage] = useState<LanguageKey>("python");
+  const [framework, setFramework] = useState<string>("FastAPI");
   const [infra, setInfra] = useState<InfraKey>("docker");
+  const [connectionMethod, setConnectionMethod] = useState<ConnectionMethodKey>("sdk");
   const [credName, setCredName] = useState("primary-ingest-key");
   const [credDesc, setCredDesc] = useState("OTLP SDK / Collector key");
   const [busyAction, setBusyAction] = useState(false);
@@ -277,6 +295,16 @@ export default function IntegrationsPage() {
     setTimeout(() => setCopiedKey(""), 2000);
   };
 
+  const downloadFile = (filename: string, content: string) => {
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleCreateOrg = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !newOrgName.trim()) return;
@@ -359,13 +387,53 @@ export default function IntegrationsPage() {
   };
 
   const tokenPlaceholder = newTokenOnce?.plaintext_token ?? "<YOUR_TRACEPILOT_INGEST_KEY>";
-  const snippet = getLanguageSnippet(
+  const baseSnippet = getLanguageSnippet(
     language,
     endpointBase,
     tokenPlaceholder,
     selectedProject?.slug ?? "my-service",
     selectedProject?.environment ?? "production"
   );
+  const collectorYaml = `receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+processors:
+  memory_limiter: { check_interval: 1s, limit_mib: 512 }
+  batch: { send_batch_size: 200, timeout: 2s }
+exporters:
+  otlphttp/tracepilot:
+    endpoint: ${endpointBase}
+    compression: gzip
+    headers:
+      Authorization: "Bearer \${env:TRACEPILOT_INGEST_KEY}"
+service:
+  pipelines:
+    traces: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlphttp/tracepilot] }
+    metrics: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlphttp/tracepilot] }
+    logs: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlphttp/tracepilot] }`;
+
+  const restSnippet = `curl -X POST "${endpointBase}/v1/logs" \\
+  -H "Authorization: Bearer ${tokenPlaceholder}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"${selectedProject?.slug ?? "my-service"}"}}]},"scopeLogs":[{"logRecords":[{"severityText":"INFO","body":{"stringValue":"Hello from ${framework}"}}]}]}]}'`;
+
+  const snippet = {
+    install:
+      connectionMethod === "collector"
+        ? "docker pull otel/opentelemetry-collector-contrib:latest"
+        : connectionMethod === "rest"
+          ? "# No SDK required — standard HTTPS POST with Bearer token"
+          : baseSnippet.install,
+    env: baseSnippet.env,
+    code:
+      connectionMethod === "collector"
+        ? collectorYaml
+        : connectionMethod === "rest"
+          ? restSnippet
+          : `// Framework: ${framework}\n${baseSnippet.code}`,
+  };
 
   return (
     <AppShell>
@@ -397,10 +465,10 @@ export default function IntegrationsPage() {
               <div className="mb-4 flex items-center justify-between">
                 <div>
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-accent-primary">
-                    Step 1
+                    Steps 1–3
                   </span>
                   <h2 className="text-base font-semibold text-text-primary">
-                    Organization &amp; Project
+                    Select Organization, Project &amp; Environment
                   </h2>
                 </div>
                 {selectedProject && (
@@ -502,7 +570,7 @@ export default function IntegrationsPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-3">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-accent-primary">
-                          Connection Health
+                          Steps 9–10 · Connection Validation &amp; Telemetry
                         </span>
                         <StatusBadge
                           status={health.connected ? "connected" : "disconnected"}
@@ -566,24 +634,27 @@ export default function IntegrationsPage() {
                 <section className="rounded-xl border border-border-default bg-bg-surface p-5 shadow-card space-y-5">
                   <div>
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-accent-primary">
-                      Step 2 &amp; 3
+                      Steps 4–8
                     </span>
                     <h2 className="text-base font-semibold text-text-primary">
-                      Select Technology &amp; Generate Ingestion Key
+                      Language, Framework, Deployment, Connection Method &amp; Config
                     </h2>
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                     <div>
                       <p className="mb-2 text-xs font-semibold text-text-secondary">
-                        Application Language / SDK
+                        4. Application Language &amp; 5. Framework
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {LANGUAGES.map((l) => (
                           <button
                             key={l.id}
                             type="button"
-                            onClick={() => setLanguage(l.id)}
+                            onClick={() => {
+                              setLanguage(l.id);
+                              setFramework(FRAMEWORKS_BY_LANGUAGE[l.id][0]);
+                            }}
                             className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
                               language === l.id
                                 ? "border-accent-primary bg-accent-primary/10 text-accent-primary"
@@ -594,29 +665,70 @@ export default function IntegrationsPage() {
                           </button>
                         ))}
                       </div>
-                    </div>
-
-                    <div>
-                      <p className="mb-2 text-xs font-semibold text-text-secondary">
-                        Infrastructure Runtime
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {INFRA_OPTIONS.map((inf) => (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {FRAMEWORKS_BY_LANGUAGE[language].map((fw) => (
                           <button
-                            key={inf.id}
+                            key={fw}
                             type="button"
-                            onClick={() => setInfra(inf.id)}
-                            className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                              infra === inf.id
-                                ? "border-accent-primary bg-accent-primary/10 text-accent-primary"
-                                : "border-border-default bg-bg-canvas text-text-secondary hover:bg-bg-secondary"
+                            onClick={() => setFramework(fw)}
+                            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+                              framework === fw
+                                ? "border-accent-primary bg-accent-primary text-white"
+                                : "border-border-default bg-bg-surface text-text-secondary"
                             }`}
                           >
-                            {inf.label}
+                            {fw}
                           </button>
                         ))}
                       </div>
-                      <p className="mt-2 text-xs text-text-muted">{getInfraNote(infra)}</p>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div>
+                        <p className="mb-2 text-xs font-semibold text-text-secondary">
+                          6. Deployment Environment
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {INFRA_OPTIONS.map((inf) => (
+                            <button
+                              key={inf.id}
+                              type="button"
+                              onClick={() => setInfra(inf.id)}
+                              className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                                infra === inf.id
+                                  ? "border-accent-primary bg-accent-primary/10 text-accent-primary"
+                                  : "border-border-default bg-bg-canvas text-text-secondary hover:bg-bg-secondary"
+                              }`}
+                            >
+                              {inf.label}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="mt-1.5 text-xs text-text-muted">{getInfraNote(infra)}</p>
+                      </div>
+
+                      <div>
+                        <p className="mb-2 text-xs font-semibold text-text-secondary">
+                          7. Connection Method
+                        </p>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          {CONNECTION_METHODS.map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setConnectionMethod(m.id)}
+                              className={`rounded-lg border p-2 text-left ${
+                                connectionMethod === m.id
+                                  ? "border-accent-primary bg-accent-primary/10 text-accent-primary"
+                                  : "border-border-default bg-bg-canvas text-text-secondary"
+                              }`}
+                            >
+                              <div className="text-xs font-semibold">{m.label}</div>
+                              <div className="text-[10px] text-text-muted">{m.desc}</div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -707,13 +819,22 @@ export default function IntegrationsPage() {
                         <span className="text-xs font-semibold text-text-secondary">
                           2. Environment Variables (OTLP/HTTP Endpoint: {endpointBase}/v1/&#123;traces,metrics,logs&#125;)
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => void copyText("env", snippet.env)}
-                          className="text-xs text-accent-primary hover:underline"
-                        >
-                          {copiedKey === "env" ? "Copied" : "Copy"}
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => downloadFile(".env.tracepilot.example", snippet.env)}
+                            className="inline-flex items-center gap-1 text-xs text-text-secondary hover:text-text-primary"
+                          >
+                            <Download className="h-3 w-3" /> Download .env
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void copyText("env", snippet.env)}
+                            className="text-xs text-accent-primary hover:underline"
+                          >
+                            {copiedKey === "env" ? "Copied" : "Copy"}
+                          </button>
+                        </div>
                       </div>
                       <pre className="overflow-x-auto rounded-lg border border-border-subtle bg-bg-canvas p-3 font-mono text-xs text-text-primary">
                         {snippet.env}
@@ -723,15 +844,31 @@ export default function IntegrationsPage() {
                     <div>
                       <div className="mb-1 flex items-center justify-between">
                         <span className="text-xs font-semibold text-text-secondary">
-                          3. SDK Initialization Snippet
+                          3. {connectionMethod === "collector" ? "Collector YAML" : connectionMethod === "rest" ? "REST API Request" : "SDK Initialization Snippet"}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => void copyText("code", snippet.code)}
-                          className="text-xs text-accent-primary hover:underline"
-                        >
-                          {copiedKey === "code" ? "Copied" : "Copy"}
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadFile(
+                                connectionMethod === "collector"
+                                  ? "otel-collector-config.yaml"
+                                  : `tracepilot-${language}-setup.txt`,
+                                snippet.code
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-xs text-text-secondary hover:text-text-primary"
+                          >
+                            <Download className="h-3 w-3" /> Download
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void copyText("code", snippet.code)}
+                            className="text-xs text-accent-primary hover:underline"
+                          >
+                            {copiedKey === "code" ? "Copied" : "Copy"}
+                          </button>
+                        </div>
                       </div>
                       <pre className="overflow-x-auto rounded-lg border border-border-subtle bg-bg-canvas p-3 font-mono text-xs text-text-primary">
                         {snippet.code}

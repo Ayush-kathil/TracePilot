@@ -1,0 +1,16 @@
+{
+  "name": "@tracepilot/integration-core",
+  "version": "1.0.0",
+  "description": "Shared project detection, configuration generation, validation, and diagnostics for TracePilot CLI and MCP server",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test dist/test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

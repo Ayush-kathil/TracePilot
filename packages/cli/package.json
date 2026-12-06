@@ -1,0 +1,21 @@
+{
+  "name": "@tracepilot/cli",
+  "version": "1.0.0",
+  "description": "Official TracePilot Developer CLI for project setup, configuration validation, and diagnostics",
+  "type": "module",
+  "bin": {
+    "tracepilot": "./dist/cli.js"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test dist/test.js"
+  },
+  "dependencies": {
+    "@tracepilot/integration-core": "file:../integration-core"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

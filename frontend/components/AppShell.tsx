@@ -70,6 +70,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "System",
     items: [
       { href: "/integrations", label: "Integrations", icon: Plug },
+      { href: "/docs", label: "Developer Docs", icon: BookOpen },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
