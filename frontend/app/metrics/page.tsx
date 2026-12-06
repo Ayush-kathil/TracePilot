@@ -44,10 +44,16 @@ export default function MetricsExplorerPage() {
   const { token, user } = useAuth();
   const [metricName, setMetricName] = useState("http_request_duration_ms");
   const [serviceName, setServiceName] = useState("");
+  const [projectIdFilter, setProjectIdFilter] = useState("");
   const [simFilter, setSimFilter] = useState<"" | "true" | "false">("");
   const [points, setPoints] = useState<MetricPoint[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const pid = new URLSearchParams(window.location.search).get("project_id");
+    if (pid) setProjectIdFilter(pid);
+  }, []);
 
   const loadMetrics = useCallback(async () => {
     if (!token) return;
@@ -56,6 +62,7 @@ export default function MetricsExplorerPage() {
     try {
       const isSim = simFilter === "" ? undefined : simFilter === "true";
       const res = await api.listMetrics(token, {
+        project_id: projectIdFilter || undefined,
         metric_name: metricName,
         service_name: serviceName || undefined,
         is_simulated: isSim,
@@ -67,7 +74,7 @@ export default function MetricsExplorerPage() {
     } finally {
       setLoading(false);
     }
-  }, [token, metricName, serviceName, simFilter]);
+  }, [token, projectIdFilter, metricName, serviceName, simFilter]);
 
   useEffect(() => {
     loadMetrics();

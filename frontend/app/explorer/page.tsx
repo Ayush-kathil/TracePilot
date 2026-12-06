@@ -35,6 +35,7 @@ export default function LogsExplorerPage() {
   const [search, setSearch] = useState("");
   const [level, setLevel] = useState("");
   const [serviceFilter, setServiceFilter] = useState("");
+  const [projectIdFilter, setProjectIdFilter] = useState("");
   const [simFilter, setSimFilter] = useState<"" | "true" | "false">("");
   const [offset, setOffset] = useState(0);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -47,8 +48,11 @@ export default function LogsExplorerPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get("search");
+    const sp = new URLSearchParams(window.location.search);
+    const q = sp.get("search");
+    const pid = sp.get("project_id");
     if (q) setSearch(q);
+    if (pid) setProjectIdFilter(pid);
   }, []);
 
   const loadData = useCallback(async () => {
@@ -59,6 +63,7 @@ export default function LogsExplorerPage() {
       const isSim = simFilter === "" ? undefined : simFilter === "true";
       const [logRes, scenList, statusRes] = await Promise.all([
         api.listLogs(token, {
+          project_id: projectIdFilter || undefined,
           service_name: serviceFilter || undefined,
           level: level || undefined,
           search: search || undefined,
@@ -78,7 +83,7 @@ export default function LogsExplorerPage() {
     } finally {
       setLoading(false);
     }
-  }, [token, serviceFilter, level, search, simFilter, offset]);
+  }, [token, projectIdFilter, serviceFilter, level, search, simFilter, offset]);
 
   useEffect(() => {
     loadData();

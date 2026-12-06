@@ -7,10 +7,12 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.tenants.schemas import (
+    ConnectionVerificationResponse,
     CredentialCreate,
     CredentialCreatedResponse,
     CredentialResponse,
     CredentialRotateRequest,
+    IntegrationOverviewItem,
     OrganizationCreate,
     OrganizationResponse,
     ProjectCreate,
@@ -23,6 +25,7 @@ from app.tenants.service import (
     create_project,
     create_project_credential,
     get_project_health,
+    list_integrations_overview,
     list_organization_projects,
     list_project_credentials,
     list_project_security_events,
@@ -30,6 +33,7 @@ from app.tenants.service import (
     require_project_membership,
     revoke_project_credential,
     rotate_project_credential,
+    verify_project_connection,
 )
 
 router = APIRouter(tags=["tenants & integrations"])
@@ -203,3 +207,28 @@ async def list_security_events_endpoint(
 ) -> list[SecurityEventResponse]:
     """List recent ingestion security events for a project."""
     return await list_project_security_events(db, current_user, project_id)
+
+
+@router.post(
+    "/projects/{project_id}/verify-connection",
+    response_model=ConnectionVerificationResponse,
+)
+async def verify_connection_endpoint(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ConnectionVerificationResponse:
+    """Verify real telemetry persistence and credential health for a project."""
+    return await verify_project_connection(db, current_user, project_id)
+
+
+@router.get(
+    "/integrations/overview",
+    response_model=list[IntegrationOverviewItem],
+)
+async def integrations_overview_endpoint(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[IntegrationOverviewItem]:
+    """List all project integrations and real connection status for the current user."""
+    return await list_integrations_overview(db, current_user)

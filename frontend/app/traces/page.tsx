@@ -19,8 +19,14 @@ export default function TracesPage() {
   const [selected, setSelected] = useState<TraceDetail | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [serviceFilter, setServiceFilter] = useState("");
+  const [projectIdFilter, setProjectIdFilter] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const pid = new URLSearchParams(window.location.search).get("project_id");
+    if (pid) setProjectIdFilter(pid);
+  }, []);
 
   const inspectTrace = useCallback(
     async (traceId: string) => {
@@ -41,6 +47,7 @@ export default function TracesPage() {
     setError(null);
     try {
       const res = await api.listTraces(token, {
+        project_id: projectIdFilter || undefined,
         status: statusFilter || undefined,
         service_name: serviceFilter || undefined,
         limit: 30,
@@ -58,7 +65,7 @@ export default function TracesPage() {
     } finally {
       setLoading(false);
     }
-  }, [token, statusFilter, serviceFilter, inspectTrace, selected]);
+  }, [token, projectIdFilter, statusFilter, serviceFilter, inspectTrace, selected]);
 
   useEffect(() => {
     loadTraces();

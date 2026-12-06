@@ -114,3 +114,36 @@ class ProjectHealthResponse(BaseModel):
     active_credentials_count: int
     connected_services: list[str]
     recent_errors: list[str]
+
+
+class ConnectionVerificationResponse(BaseModel):
+    """Real connection verification result grounded in persisted telemetry."""
+
+    project_id: str
+    status: str
+    connected: bool
+    message: str
+    persisted_signals: dict[str, int]
+    available_signals: list[str]
+    last_telemetry_at: datetime | None
+    connected_services: list[str]
+    recent_errors: list[str]
+    checked_at: datetime
+
+
+class IntegrationOverviewItem(BaseModel):
+    """Summary card for a connected or configured project integration."""
+
+    organization_id: str
+    organization_name: str
+    project_id: str
+    project_name: str
+    project_slug: str
+    environment: str
+    connected: bool
+    status: str
+    last_telemetry_at: datetime | None
+    available_signals: list[str]
+    connected_services: list[str]
+    active_credentials_count: int
+    total_ingested_events: int

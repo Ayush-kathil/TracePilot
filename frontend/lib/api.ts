@@ -490,6 +490,35 @@ export interface SecurityEventItem {
   created_at: string;
 }
 
+export interface ConnectionVerificationItem {
+  project_id: string;
+  status: string;
+  connected: boolean;
+  message: string;
+  persisted_signals: Record<string, number>;
+  available_signals: string[];
+  last_telemetry_at: string | null;
+  connected_services: string[];
+  recent_errors: string[];
+  checked_at: string;
+}
+
+export interface IntegrationOverviewItem {
+  organization_id: string;
+  organization_name: string;
+  project_id: string;
+  project_name: string;
+  project_slug: string;
+  environment: string;
+  connected: boolean;
+  status: string;
+  last_telemetry_at: string | null;
+  available_signals: string[];
+  connected_services: string[];
+  active_credentials_count: number;
+  total_ingested_events: number;
+}
+
 export interface RemediationPolicyItem {
   id: string;
   name: string;
@@ -600,6 +629,7 @@ export const api = {
   listLogs: (
     token: string,
     params: {
+      project_id?: string;
       service_name?: string;
       level?: string;
       search?: string;
@@ -616,6 +646,7 @@ export const api = {
   listMetrics: (
     token: string,
     params: {
+      project_id?: string;
       service_name?: string;
       metric_name?: string;
       is_simulated?: boolean;
@@ -631,6 +662,7 @@ export const api = {
   listTraces: (
     token: string,
     params: {
+      project_id?: string;
       service_name?: string;
       status?: string;
       is_simulated?: boolean;
@@ -940,4 +972,12 @@ export const api = {
       {},
       token
     ),
+  verifyProjectConnection: (token: string, projectId: string) =>
+    request<ConnectionVerificationItem>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/verify-connection`,
+      { method: "POST" },
+      token
+    ),
+  listIntegrationsOverview: (token: string) =>
+    request<IntegrationOverviewItem[]>("/api/v1/integrations/overview", {}, token),
 };

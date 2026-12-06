@@ -22,8 +22,10 @@ from app.tenants.models import (
     Project,
 )
 from app.tenants.schemas import (
+    ConnectionVerificationResponse,
     CredentialCreatedResponse,
     CredentialResponse,
+    IntegrationOverviewItem,
     OrganizationResponse,
     ProjectHealthResponse,
     ProjectResponse,
@@ -614,3 +616,87 @@ async def list_project_security_events(
         )
         for r in rows
     ]
+
+
+async def verify_project_connection(
+    db: AsyncSession, user: User, project_id: str
+) -> ConnectionVerificationResponse:
+    """Verify connection state strictly from persisted telemetry and security events."""
+    health = await get_project_health(db, user, project_id)
+    sec_events = await list_project_security_events(db, user, project_id)
+
+    persisted_signals = {
+        "logs": health.logs_received,
+        "metrics": health.metrics_received,
+        "traces": health.traces_received,
+    }
+    available_signals = [sig for sig, count in persisted_signals.items() if count > 0]
+
+    if health.connected:
+        status_code = "CONNECTED"
+        message = "Connection verified and telemetry persisted in TracePilot."
+    elif health.active_credentials_count == 0 or (
+        sec_events
+        and sec_events[0].event_type in {"invalid_token", "revoked_token", "expired_token"}
+    ):
+        status_code = "INVALID_CREDENTIAL"
+        message = (
+            "No active ingestion credential or recent authentication failure detected. "
+            "Generate or rotate your tp_ing_ key."
+        )
+    elif health.failed_requests_count > 0 and health.total_ingested_events == 0:
+        status_code = "INGESTION_ERROR"
+        message = "Ingestion requests were rejected. Check recent errors and payload format."
+    else:
+        status_code = "WAITING_FOR_DATA"
+        message = "Project and credentials are configured, but no telemetry has arrived yet."
+
+    return ConnectionVerificationResponse(
+        project_id=project_id,
+        status=status_code,
+        connected=health.connected,
+        message=message,
+        persisted_signals=persisted_signals,
+        available_signals=available_signals,
+        last_telemetry_at=health.last_telemetry_at,
+        connected_services=health.connected_services,
+        recent_errors=health.recent_errors,
+        checked_at=datetime.now(UTC),
+    )
+
+
+async def list_integrations_overview(
+    db: AsyncSession, user: User
+) -> list[IntegrationOverviewItem]:
+    """List all projects across the user's organizations with real connection health."""
+    orgs = await list_user_organizations(db, user)
+    items: list[IntegrationOverviewItem] = []
+    for org in orgs:
+        projects = await list_organization_projects(db, user, org.id)
+        for proj in projects:
+            health = await get_project_health(db, user, proj.id)
+            avail = []
+            if health.logs_received > 0:
+                avail.append("logs")
+            if health.metrics_received > 0:
+                avail.append("metrics")
+            if health.traces_received > 0:
+                avail.append("traces")
+            items.append(
+                IntegrationOverviewItem(
+                    organization_id=org.id,
+                    organization_name=org.name,
+                    project_id=proj.id,
+                    project_name=proj.name,
+                    project_slug=proj.slug,
+                    environment=proj.environment,
+                    connected=health.connected,
+                    status="CONNECTED" if health.connected else "WAITING_FOR_DATA",
+                    last_telemetry_at=health.last_telemetry_at,
+                    available_signals=avail,
+                    connected_services=health.connected_services,
+                    active_credentials_count=health.active_credentials_count,
+                    total_ingested_events=health.total_ingested_events,
+                )
+            )
+    return items
