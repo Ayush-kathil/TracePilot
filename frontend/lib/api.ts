@@ -243,6 +243,108 @@ export interface IncidentDetail {
   notes: IncidentNoteItem[];
 }
 
+export interface InvestigationStepItem {
+  id: string;
+  step_index: number;
+  step_name: string;
+  status: string;
+  summary: string;
+  tool_calls: number;
+  duration_ms: number;
+  created_at: string;
+}
+
+export interface InvestigationEvidenceItem {
+  id: string;
+  evidence_type: string;
+  source_record_id: string;
+  service_name: string;
+  timestamp: string;
+  attributes: Record<string, unknown>;
+  relevance_explanation: string;
+  retrieval_method: string;
+  relevance_score: number;
+}
+
+export interface InvestigationFindingItem {
+  id: string;
+  category: string;
+  title: string;
+  description: string;
+  supporting_evidence_ids: string[];
+  contradicting_evidence_ids: string[];
+  confidence: number | null;
+  rank: number;
+}
+
+export interface InvestigationRootCauseItem {
+  id: string;
+  hypothesis: string;
+  affected_component: string;
+  supporting_evidence_ids: string[];
+  contradicting_evidence_ids: string[];
+  reasoning_summary: string;
+  confidence_category: string;
+  confidence_score: number;
+  validation_required: string;
+  rank: number;
+}
+
+export interface InvestigationSummary {
+  id: string;
+  incident_id: string;
+  status: string;
+  mode: string;
+  provider_name: string;
+  model_name: string;
+  summary: string;
+  step_count: number;
+  tool_call_count: number;
+  llm_call_count: number;
+  duration_ms: number;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface InvestigationDetail extends InvestigationSummary {
+  observed_symptoms: string[];
+  affected_services: string[];
+  contributing_factors: string[];
+  recommended_steps: string[];
+  uncertainty_notes: string;
+  error_message: string;
+  steps: InvestigationStepItem[];
+  evidence: InvestigationEvidenceItem[];
+  findings: InvestigationFindingItem[];
+  root_causes: InvestigationRootCauseItem[];
+}
+
+export interface KnowledgeDocumentItem {
+  id: string;
+  title: string;
+  filename: string;
+  content_type: string;
+  service_name: string;
+  sha256: string;
+  size_bytes: number;
+  chunk_count: number;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeSearchHitItem {
+  chunk_id: string;
+  document_id: string;
+  document_title: string;
+  filename: string;
+  service_name: string;
+  chunk_index: number;
+  score: number;
+  content: string;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -462,6 +564,67 @@ export const api = {
       {
         method: "POST",
         body: JSON.stringify({ include_simulated: includeSimulated }),
+      },
+      token
+    ),
+  startInvestigation: (token: string, incidentId: string) =>
+    request<InvestigationDetail>(
+      `/api/v1/incidents/${encodeURIComponent(incidentId)}/investigations`,
+      { method: "POST", body: JSON.stringify({ auto_run: true }) },
+      token
+    ),
+  listInvestigations: (token: string, incidentId?: string) =>
+    request<PaginatedResponse<InvestigationSummary>>(
+      `/api/v1/investigations${buildQuery({ incident_id: incidentId, limit: 50 })}`,
+      {},
+      token
+    ),
+  getInvestigationDetail: (token: string, id: string) =>
+    request<InvestigationDetail>(`/api/v1/investigations/${encodeURIComponent(id)}`, {}, token),
+  listKnowledgeDocuments: (token: string) =>
+    request<PaginatedResponse<KnowledgeDocumentItem>>("/api/v1/knowledge/documents", {}, token),
+  uploadKnowledgeDocument: async (
+    token: string,
+    file: File,
+    title: string,
+    serviceName: string
+  ): Promise<KnowledgeDocumentItem> => {
+    const form = new FormData();
+    form.append("file", file);
+    if (title.trim()) form.append("title", title.trim());
+    form.append("service_name", serviceName.trim() || "*");
+    const res = await fetch(`${API_BASE}/api/v1/knowledge/documents`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    if (!res.ok) {
+      let detail = `Upload failed (${res.status})`;
+      try {
+        const body = (await res.json()) as { detail?: string };
+        if (body.detail) detail = body.detail;
+      } catch {
+        // ignore
+      }
+      throw new ApiError(res.status, detail);
+    }
+    return (await res.json()) as KnowledgeDocumentItem;
+  },
+  deleteKnowledgeDocument: async (token: string, id: string): Promise<void> => {
+    const res = await fetch(`${API_BASE}/api/v1/knowledge/documents/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, `Delete failed (${res.status})`);
+    }
+  },
+  searchKnowledge: (token: string, query: string, serviceName?: string) =>
+    request<KnowledgeSearchHitItem[]>(
+      "/api/v1/knowledge/search",
+      {
+        method: "POST",
+        body: JSON.stringify({ query, service_name: serviceName || undefined, top_k: 5 }),
       },
       token
     ),

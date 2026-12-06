@@ -2,17 +2,20 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
-import { api, ApiError, IncidentDetail } from "@/lib/api";
+import { api, ApiError, IncidentDetail, InvestigationSummary } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export default function IncidentDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const incidentId = params?.id;
   const { token, user } = useAuth();
 
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
+  const [investigations, setInvestigations] = useState<InvestigationSummary[]>([]);
+  const [investigating, setInvestigating] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [resolutionText, setResolutionText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -23,8 +26,12 @@ export default function IncidentDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const detail = await api.getIncidentDetail(token, incidentId);
+      const [detail, invRes] = await Promise.all([
+        api.getIncidentDetail(token, incidentId),
+        api.listInvestigations(token, incidentId),
+      ]);
       setIncident(detail);
+      setInvestigations(invRes.items);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load incident");
     } finally {
@@ -35,6 +42,20 @@ export default function IncidentDetailPage() {
   useEffect(() => {
     loadDetail();
   }, [loadDetail]);
+
+  const handleStartInvestigation = async () => {
+    if (!token || !incident) return;
+    setInvestigating(true);
+    setError(null);
+    try {
+      const inv = await api.startInvestigation(token, incident.id);
+      router.push(`/investigation?id=${encodeURIComponent(inv.id)}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to start investigation");
+    } finally {
+      setInvestigating(false);
+    }
+  };
 
   const handleAcknowledge = async () => {
     if (!token || !incident) return;
@@ -145,6 +166,14 @@ export default function IncidentDetailPage() {
 
               {/* Lifecycle Action Controls */}
               <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleStartInvestigation}
+                  disabled={investigating}
+                  className="px-3 py-1.5 rounded-md bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {investigating ? "Investigating..." : "Investigate Incident"}
+                </button>
                 {incident.status === "OPEN" && (
                   <button
                     type="button"
@@ -194,6 +223,37 @@ export default function IncidentDetailPage() {
                 </form>
               )}
             </header>
+
+            <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+              <h2 className="font-semibold text-sm mb-3">
+                Investigations ({investigations.length})
+              </h2>
+              {investigations.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  No investigations run yet. Click &ldquo;Investigate Incident&rdquo; above to launch the bounded RCA workflow.
+                </p>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  {investigations.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="p-3 rounded border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className="font-semibold">{inv.status}</span> · {inv.mode} ·{" "}
+                        {inv.summary || "Pending summary"}
+                      </div>
+                      <Link
+                        href={`/investigation?id=${encodeURIComponent(inv.id)}`}
+                        className="text-blue-600 hover:underline font-medium"
+                      >
+                        Open Workspace →
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
 
             <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
               <h2 className="font-semibold text-sm mb-3">
