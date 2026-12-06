@@ -140,7 +140,7 @@ async def generate_remediation_proposal(
             affected_component=requested_service or affected_component,
             confidence_category=confidence_category,
         )
-        selected_params = parameters if parameters is not None and parameters != {} else default_params
+        selected_params = parameters if parameters else default_params
         cleaned_params = validate_action_parameters(action_name, selected_params)
 
     if not evidence_ids and action_name not in {
