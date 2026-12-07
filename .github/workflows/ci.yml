@@ -173,6 +173,8 @@ jobs:
           POSTGRES_DB: tracepilot
           POSTGRES_PASSWORD: ci_dummy_postgres_password
           SECRET_KEY: ci_dummy_secret_key_for_compose_validation
+          METRICS_AUTH_TOKEN: ci_dummy_metrics_auth_token
+          CORS_ORIGINS: '["https://tracepilot.example.com"]'
           APP_DOMAIN: tracepilot.example.com
           PROMETHEUS_BEARER_TOKEN: ci_dummy_prometheus_token
           NEXT_PUBLIC_API_URL: https://tracepilot.example.com
