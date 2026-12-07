@@ -58,7 +58,7 @@ jobs:
           uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 2 &
           TP_PID=$!
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8000/api/v1/health >/dev/null; then
+            if curl -sf http://127.0.0.1:8000/health >/dev/null; then
               break
             fi
             sleep 1

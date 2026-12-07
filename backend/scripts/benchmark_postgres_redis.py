@@ -289,6 +289,9 @@ def main() -> None:
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
     print(f"Wrote benchmark results -> {args.output}")
+    total_errors = sum(int(s.get("errors", 0)) for s in summary.get("scenarios", []))
+    if total_errors > 0:
+        raise SystemExit(f"Benchmark recorded {total_errors} HTTP errors")
 
 
 if __name__ == "__main__":
