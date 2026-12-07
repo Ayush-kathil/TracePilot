@@ -169,6 +169,8 @@ jobs:
           kill $TP_PID || true
       - name: Validate production Docker Compose & build images
         env:
+          POSTGRES_USER: tracepilot
+          POSTGRES_DB: tracepilot
           POSTGRES_PASSWORD: ci_dummy_postgres_password
           SECRET_KEY: ci_dummy_secret_key_for_compose_validation
           APP_DOMAIN: tracepilot.example.com
