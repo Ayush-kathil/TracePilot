@@ -3,6 +3,7 @@
 from typing import Protocol
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.service import Service
@@ -54,19 +55,29 @@ class SQLTelemetryStore:
 
         for name in sorted(names):
             if name not in mapping:
-                svc = Service(
-                    organization_id=organization_id,
-                    project_id=project_id,
-                    name=name,
-                    environment=environment,
-                    owner_team="auto-discovered",
-                    tier="tier-2",
-                    health_status="healthy",
-                    description="Auto-registered via telemetry ingestion",
-                )
-                self.db.add(svc)
-                await self.db.flush()
-                mapping[name] = svc.id
+                try:
+                    async with self.db.begin_nested():
+                        svc = Service(
+                            organization_id=organization_id,
+                            project_id=project_id,
+                            name=name,
+                            environment=environment,
+                            owner_team="auto-discovered",
+                            tier="tier-2",
+                            health_status="healthy",
+                            description="Auto-registered via telemetry ingestion",
+                        )
+                        self.db.add(svc)
+                        await self.db.flush()
+                        mapping[name] = svc.id
+                except IntegrityError:
+                    retry_stmt = select(Service).where(Service.name == name)
+                    if project_id is not None:
+                        retry_stmt = retry_stmt.where(Service.project_id == project_id)
+                    else:
+                        retry_stmt = retry_stmt.where(Service.project_id.is_(None))
+                    existing = (await self.db.execute(retry_stmt)).scalar_one()
+                    mapping[name] = existing.id
 
         return mapping
 

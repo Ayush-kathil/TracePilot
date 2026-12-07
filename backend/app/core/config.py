@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     metrics_auth_token: str = ""
     db_pool_size: int = Field(default=10, ge=1, le=100)
     db_max_overflow: int = Field(default=20, ge=0, le=200)
+    db_pool_timeout: float = Field(default=5.0, ge=0.5, le=60.0)
+    db_pool_recycle: int = Field(default=1800, ge=60, le=86400)
 
     # Anomaly Detection
     detection_enabled: bool = True

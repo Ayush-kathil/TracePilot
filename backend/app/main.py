@@ -10,6 +10,8 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as SQLTimeoutError
 
 from app.api.v1 import (
     auth,
@@ -97,6 +99,14 @@ def create_app() -> FastAPI:
         return JSONResponse(
             status_code=429,
             content={"detail": "Rate limit exceeded. Please retry later."},
+        )
+
+    @app.exception_handler(OperationalError)
+    @app.exception_handler(SQLTimeoutError)
+    async def db_unavailable_handler(_request: Request, _exc: Exception) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Database temporarily unavailable. Please retry."},
         )
 
     @app.get("/metrics", include_in_schema=False)

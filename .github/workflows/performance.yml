@@ -1,0 +1,77 @@
+name: TracePilot Performance Benchmark
+
+on:
+  workflow_dispatch:
+
+jobs:
+  postgres-redis-benchmark:
+    name: PostgreSQL & Redis HTTP Ingestion Benchmark
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tracepilot
+          POSTGRES_PASSWORD: tracepilot
+          POSTGRES_DB: tracepilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install uv
+        run: pip install uv
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv pip install --system -e ".[dev]"
+      - name: Run Alembic migrations on PostgreSQL
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://tracepilot:tracepilot@127.0.0.1:5432/tracepilot
+        run: alembic upgrade head
+      - name: Run PostgreSQL + Redis ingestion benchmark
+        working-directory: backend
+        env:
+          APP_ENV: development
+          DATABASE_URL: postgresql+asyncpg://tracepilot:tracepilot@127.0.0.1:5432/tracepilot
+          REDIS_URL: redis://127.0.0.1:6379/0
+          OTLP_RATE_LIMIT_PER_MINUTE: "100000"
+          OTLP_DEFAULT_DAILY_QUOTA: "10000000"
+        run: |
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 2 &
+          TP_PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/api/v1/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          python -m scripts.benchmark_postgres_redis \
+            --base-url http://127.0.0.1:8000 \
+            --database-url postgresql+asyncpg://tracepilot:tracepilot@127.0.0.1:5432/tracepilot \
+            --redis-url redis://127.0.0.1:6379/0 \
+            --output benchmark_results.json
+          kill $TP_PID || true
+      - name: Upload benchmark results artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: backend/benchmark_results.json
+          retention-days: 14

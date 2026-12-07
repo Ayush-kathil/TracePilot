@@ -79,6 +79,7 @@ jobs:
         run: |
           pytest -v tests/integration/test_full_platform_acceptance.py \
             tests/integration/test_otlp_sdk_e2e.py \
+            tests/integration/test_resilience_and_concurrency.py \
             tests/security/test_otlp_and_tenant_security.py \
             tests/security/test_otlp_hardening.py
       - name: Verify live OpenTelemetry Collector -> TracePilot E2E
@@ -92,7 +93,8 @@ jobs:
           TP_PID=$!
           sleep 3
           python - << 'PY'
-          import httpx, os, subprocess, time
+          import logging, os, subprocess, time
+          import httpx
           c = httpx.Client(base_url="http://127.0.0.1:8000", timeout=15)
           c.post("/api/v1/auth/register", json={"email": "ci_col@example.com", "full_name": "CI", "password": "StrongPass!123"})
           tok = c.post("/api/v1/auth/login", json={"email": "ci_col@example.com", "password": "StrongPass!123"}).json()["access_token"]
@@ -109,24 +111,66 @@ jobs:
               "otel/opentelemetry-collector-contrib:latest"
           ])
           time.sleep(5)
-          from opentelemetry import trace
+          from opentelemetry import trace, metrics
+          from opentelemetry._logs import set_logger_provider
           from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+          from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+          from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
           from opentelemetry.sdk.resources import Resource, SERVICE_NAME
           from opentelemetry.sdk.trace import TracerProvider
           from opentelemetry.sdk.trace.export import BatchSpanProcessor
-          tp = TracerProvider(resource=Resource.create({SERVICE_NAME: "ci-collector-app"}))
+          from opentelemetry.sdk.metrics import MeterProvider
+          from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+          from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+          from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+
+          res = Resource.create({SERVICE_NAME: "ci-collector-app"})
+
+          tp = TracerProvider(resource=res)
           tp.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint="http://127.0.0.1:4318/v1/traces")))
           with tp.get_tracer("ci").start_as_current_span("collector_e2e_span"):
               pass
           tp.force_flush()
           tp.shutdown()
-          time.sleep(3)
+
+          reader = PeriodicExportingMetricReader(OTLPMetricExporter(endpoint="http://127.0.0.1:4318/v1/metrics"))
+          mp = MeterProvider(resource=res, metric_readers=[reader])
+          metrics.set_meter_provider(mp)
+          counter = mp.get_meter("ci").create_counter("ci_collector_requests_total")
+          counter.add(1, {"env": "ci"})
+          mp.force_flush()
+          mp.shutdown()
+
+          lp = LoggerProvider(resource=res)
+          set_logger_provider(lp)
+          lp.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter(endpoint="http://127.0.0.1:4318/v1/logs")))
+          logger = logging.getLogger("ci.collector")
+          logger.setLevel(logging.INFO)
+          logger.addHandler(LoggingHandler(level=logging.INFO, logger_provider=lp))
+          logger.info("collector_e2e_log_event")
+          lp.force_flush()
+          lp.shutdown()
+
+          time.sleep(4)
           v = c.post(f"/api/v1/projects/{proj}/verify-connection", headers=h).json()
           print("COLLECTOR_E2E:", v)
           assert v["status"] == "CONNECTED"
           assert v["persisted_signals"]["traces"] >= 1
+          assert v["persisted_signals"]["metrics"] >= 1
+          assert v["persisted_signals"]["logs"] >= 1
           PY
           kill $TP_PID || true
+      - name: Validate production Docker Compose & build images
+        env:
+          POSTGRES_PASSWORD: ci_dummy_postgres_password
+          SECRET_KEY: ci_dummy_secret_key_for_compose_validation
+          APP_DOMAIN: tracepilot.example.com
+          PROMETHEUS_BEARER_TOKEN: ci_dummy_prometheus_token
+          NEXT_PUBLIC_API_URL: https://tracepilot.example.com
+        run: |
+          docker compose -f docker-compose.prod.yml config -q
+          docker build -f infrastructure/docker/backend.Dockerfile -t tracepilot-backend:ci backend
+          docker build -f infrastructure/docker/frontend.Dockerfile --build-arg NEXT_PUBLIC_API_URL=https://tracepilot.example.com -t tracepilot-frontend:ci frontend
 
   frontend:
     name: Frontend Lint, Typecheck & Build

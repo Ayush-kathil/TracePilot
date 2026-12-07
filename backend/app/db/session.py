@@ -31,6 +31,8 @@ def get_engine() -> AsyncEngine:
         else:
             engine_kwargs["pool_size"] = settings.db_pool_size
             engine_kwargs["max_overflow"] = settings.db_max_overflow
+            engine_kwargs["pool_timeout"] = settings.db_pool_timeout
+            engine_kwargs["pool_recycle"] = settings.db_pool_recycle
         _engine = create_async_engine(
             settings.database_url,
             connect_args=connect_args,
