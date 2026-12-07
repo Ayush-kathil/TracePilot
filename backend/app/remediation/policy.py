@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
@@ -15,26 +16,27 @@ class PolicyViolationError(PermissionError):
 
 
 async def ensure_default_remediation_policies(db: AsyncSession) -> list[RemediationPolicy]:
-    """Idempotently seed default policies for all registered remediation actions."""
+    """Idempotently seed default policies, safe under concurrent worker startup."""
     existing = set(
         (await db.execute(select(RemediationPolicy.action_name))).scalars().all()
     )
-    created: list[RemediationPolicy] = []
     for action_name, action in ACTION_REGISTRY.items():
         if action_name not in existing:
-            pol = RemediationPolicy(
-                name=f"policy-{action_name.lower()}",
-                action_name=action_name,
-                enabled=action.executable,
-                require_approval=True,
-                prevent_self_approval=False,
-                allowed_roles=list(action.required_permissions),
-                max_executions_per_hour=5,
-            )
-            db.add(pol)
-            created.append(pol)
-    if created:
-        await db.flush()
+            try:
+                async with db.begin_nested():
+                    pol = RemediationPolicy(
+                        name=f"policy-{action_name.lower()}",
+                        action_name=action_name,
+                        enabled=action.executable,
+                        require_approval=True,
+                        prevent_self_approval=False,
+                        allowed_roles=list(action.required_permissions),
+                        max_executions_per_hour=5,
+                    )
+                    db.add(pol)
+                    await db.flush()
+            except IntegrityError:
+                pass
     return list((await db.execute(select(RemediationPolicy))).scalars().all())
 
 

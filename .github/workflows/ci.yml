@@ -115,14 +115,19 @@ jobs:
           from opentelemetry._logs import set_logger_provider
           from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
           from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
-          from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+          try:
+              from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
+              from opentelemetry.sdk.logs import LoggerProvider, LoggingHandler
+              from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
+          except ImportError:
+              from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+              from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+              from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
           from opentelemetry.sdk.resources import Resource, SERVICE_NAME
           from opentelemetry.sdk.trace import TracerProvider
           from opentelemetry.sdk.trace.export import BatchSpanProcessor
           from opentelemetry.sdk.metrics import MeterProvider
           from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-          from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-          from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 
           res = Resource.create({SERVICE_NAME: "ci-collector-app"})
 

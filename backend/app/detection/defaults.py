@@ -1,6 +1,7 @@
 """Default persistent detection rules for core telemetry signals."""
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.detection.models import DetectionRule
@@ -95,16 +96,16 @@ DEFAULT_RULES: list[dict[str, object]] = [
 
 
 async def ensure_default_detection_rules(db: AsyncSession) -> list[DetectionRule]:
-    """Idempotently seed default detection rules if not already present."""
+    """Idempotently seed default detection rules, safe under concurrent worker startup."""
     existing_names = set(
         (await db.execute(select(DetectionRule.name))).scalars().all()
     )
-    created: list[DetectionRule] = []
     for spec in DEFAULT_RULES:
         if spec["name"] not in existing_names:
-            rule = DetectionRule(**spec)
-            db.add(rule)
-            created.append(rule)
-    if created:
-        await db.flush()
+            try:
+                async with db.begin_nested():
+                    db.add(DetectionRule(**spec))
+                    await db.flush()
+            except IntegrityError:
+                pass
     return list((await db.execute(select(DetectionRule))).scalars().all())
