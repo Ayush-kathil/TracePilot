@@ -1,6 +1,6 @@
 """Internal Prometheus observability metrics for OTLP ingestion and scheduler health."""
 
-from prometheus_client import Counter, Histogram
+from prometheus_client import Counter, Gauge, Histogram
 
 OTLP_REQUESTS_TOTAL = Counter(
     "tracepilot_otlp_requests_total",
@@ -52,4 +52,42 @@ DETECTION_CYCLES_TOTAL = Counter(
     "tracepilot_detection_cycles_total",
     "Total background anomaly detection cycles by outcome",
     labelnames=("status",),
+)
+
+HTTP_REQUESTS_TOTAL = Counter(
+    "tracepilot_http_requests_total",
+    "Total HTTP requests handled by TracePilot API",
+    labelnames=("method", "path", "status_code"),
+)
+
+HTTP_REQUEST_DURATION_SECONDS = Histogram(
+    "tracepilot_http_request_duration_seconds",
+    "HTTP request latency in seconds",
+    labelnames=("method", "path"),
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+)
+
+DB_POOL_CHECKED_OUT = Gauge(
+    "tracepilot_db_pool_checked_out",
+    "Number of SQLAlchemy connection pool connections currently checked out",
+)
+
+DB_POOL_SIZE = Gauge(
+    "tracepilot_db_pool_size",
+    "Configured SQLAlchemy connection pool size",
+)
+
+REDIS_AVAILABLE = Gauge(
+    "tracepilot_redis_available",
+    "Whether Redis is reachable (1) or unavailable/unconfigured (0)",
+)
+
+INVESTIGATION_FAILURES_TOTAL = Counter(
+    "tracepilot_investigation_failures_total",
+    "Total failed AI investigation workflows",
+)
+
+REMEDIATION_FAILURES_TOTAL = Counter(
+    "tracepilot_remediation_failures_total",
+    "Total failed remediation executions",
 )

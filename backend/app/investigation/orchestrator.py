@@ -431,6 +431,9 @@ async def run_investigation_workflow(
             timeout=float(settings.investigation_timeout_seconds),
         )
     except Exception as exc:
+        from app.otlp.metrics import INVESTIGATION_FAILURES_TOTAL
+
+        INVESTIGATION_FAILURES_TOTAL.inc()
         investigation.status = "FAILED"
         investigation.error_message = str(exc)
         investigation.completed_at = datetime.now(UTC)

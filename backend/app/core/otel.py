@@ -2,13 +2,19 @@
 
 from fastapi import FastAPI
 from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.resources import SERVICE_NAME, Resource
 from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 from app.core.config import get_settings
 
 _configured = False
+
+# Exclude OTLP ingestion and health/metrics endpoints to prevent recursive telemetry loops
+# when TracePilot exports self-observability spans to its own OTLP/Collector pipeline.
+_EXCLUDED_URLS = "health,metrics,v1/logs,v1/metrics,v1/traces"
 
 
 def configure_otel(app: FastAPI) -> None:
@@ -26,10 +32,15 @@ def configure_otel(app: FastAPI) -> None:
             }
         )
         provider = TracerProvider(resource=resource)
+        if settings.otel_exporter_otlp_endpoint:
+            endpoint = settings.otel_exporter_otlp_endpoint.rstrip("/")
+            if not endpoint.endswith("/v1/traces"):
+                endpoint = f"{endpoint}/v1/traces"
+            provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))
         trace.set_tracer_provider(provider)
         _configured = True
 
-    FastAPIInstrumentor.instrument_app(app, excluded_urls="health,metrics")
+    FastAPIInstrumentor.instrument_app(app, excluded_urls=_EXCLUDED_URLS)
 
 
 def get_current_trace_context() -> dict[str, str]:

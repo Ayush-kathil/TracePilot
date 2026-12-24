@@ -106,6 +106,9 @@ async def execute_proposal(
             )
         )
     except SimulatorExecutionError as exc:
+        from app.otlp.metrics import REMEDIATION_FAILURES_TOTAL
+
+        REMEDIATION_FAILURES_TOTAL.inc()
         execution.status = "FAILED"
         execution.error_message = str(exc)
         execution.completed_at = datetime.now(UTC)

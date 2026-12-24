@@ -204,3 +204,116 @@ jobs:
         run: npm run typecheck
       - name: Production build
         run: npm run build
+
+  production-stack-e2e:
+    name: Production Compose, TLS, Backup/Restore & Restart E2E
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_USER: tracepilot
+      POSTGRES_DB: tracepilot
+      POSTGRES_PASSWORD: ci_prod_postgres_password_123
+      SECRET_KEY: ci_prod_secret_key_must_be_at_least_32_characters_long
+      METRICS_AUTH_TOKEN: ci_prod_metrics_token_123
+      CORS_ORIGINS: https://localhost
+      NEXT_PUBLIC_API_URL: https://localhost
+      TLS_CERT_DIR: ./deploy/certs
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate self-signed TLS certificate for CI
+        run: |
+          mkdir -p deploy/certs
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 \
+            -keyout deploy/certs/privkey.pem \
+            -out deploy/certs/fullchain.pem \
+            -subj "/CN=localhost"
+      - name: Start production Docker Compose stack
+        run: |
+          docker compose -f docker-compose.prod.yml up -d --build
+          for i in $(seq 1 45); do
+            if curl -skf https://127.0.0.1/health >/dev/null; then
+              echo "Production stack healthy"
+              break
+            fi
+            sleep 2
+          done
+          curl -skf https://127.0.0.1/health
+      - name: Verify TLS, HTTP->HTTPS redirect, security headers & port isolation
+        run: |
+          REDIRECT=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1/health)
+          echo "HTTP->HTTPS status: $REDIRECT"
+          test "$REDIRECT" = "301"
+
+          HEADERS=$(curl -skI https://127.0.0.1/health)
+          echo "$HEADERS"
+          echo "$HEADERS" | grep -qi "strict-transport-security"
+          echo "$HEADERS" | grep -qi "x-content-type-options: nosniff"
+          echo "$HEADERS" | grep -qi "x-frame-options: DENY"
+
+          FE_CODE=$(curl -sk -o /dev/null -w "%{http_code}" https://127.0.0.1/)
+          echo "Frontend HTTPS status: $FE_CODE"
+          test "$FE_CODE" = "200"
+
+          if docker compose -f docker-compose.prod.yml port postgres 5432 2>/dev/null; then
+            echo "ERROR: Postgres port must not be exposed publicly"; exit 1
+          fi
+          if docker compose -f docker-compose.prod.yml port redis 6379 2>/dev/null; then
+            echo "ERROR: Redis port must not be exposed publicly"; exit 1
+          fi
+      - name: Verify self-observability metrics inside backend
+        run: |
+          docker compose -f docker-compose.prod.yml exec -T backend python - << 'PY'
+          import os, urllib.request
+          req = urllib.request.Request("http://127.0.0.1:8000/metrics", headers={"Authorization": f"Bearer {os.environ['METRICS_AUTH_TOKEN']}"})
+          body = urllib.request.urlopen(req, timeout=5).read().decode()
+          assert "tracepilot_http_requests_total" in body
+          assert "tracepilot_db_pool_checked_out" in body
+          assert "tracepilot_redis_available 1.0" in body
+          print("Self-observability metrics verified")
+          PY
+      - name: Verify HTTPS onboarding, backup/restore & service restarts
+        run: |
+          python3 - << 'PY'
+          import json, ssl, urllib.request
+          ctx = ssl.create_default_context()
+          ctx.check_hostname = False
+          ctx.verify_mode = ssl.CERT_NONE
+
+          def req(path, data=None, headers=None):
+              h = {"Content-Type": "application/json", **(headers or {})}
+              body = json.dumps(data).encode() if data is not None else None
+              r = urllib.request.Request(f"https://127.0.0.1{path}", data=body, headers=h)
+              with urllib.request.urlopen(r, context=ctx, timeout=15) as resp:
+                  return json.loads(resp.read().decode())
+
+          req("/api/v1/auth/register", {"email": "prod_e2e@example.com", "full_name": "Prod E2E", "password": "StrongPass!123"})
+          tok = req("/api/v1/auth/login", {"email": "prod_e2e@example.com", "password": "StrongPass!123"})["access_token"]
+          auth = {"Authorization": f"Bearer {tok}"}
+          org = req("/api/v1/organizations", {"name": "ProdBackupOrg"}, auth)
+          proj = req(f"/api/v1/organizations/{org['id']}/projects", {"name": "ProdBackupProj", "environment": "production"}, auth)
+          print("Created org/proj:", org["id"], proj["id"])
+          PY
+
+          bash deploy/scripts/backup_postgres.sh
+          DUMP_FILE=$(ls -t backups/tracepilot_*.dump | head -n 1)
+          test -f "$DUMP_FILE"
+
+          # Simulate data loss (delete organizations), then restore from backup
+          docker compose -f docker-compose.prod.yml exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM organizations WHERE name = 'ProdBackupOrg';"
+          bash deploy/scripts/restore_postgres.sh "$DUMP_FILE"
+
+          # Restart backend, redis, and frontend to test operational recovery
+          docker compose -f docker-compose.prod.yml restart backend redis frontend
+          for i in $(seq 1 30); do
+            if curl -skf https://127.0.0.1/health >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -skf https://127.0.0.1/health
+
+          # Verify restored organization survived backup -> delete -> restore -> restart
+          docker compose -f docker-compose.prod.yml exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM organizations WHERE name = 'ProdBackupOrg';" | grep -qx "1"
+          echo "Backup, restore, and service restart recovery verified!"
+      - name: Teardown production stack
+        if: always()
+        run: docker compose -f docker-compose.prod.yml down -v

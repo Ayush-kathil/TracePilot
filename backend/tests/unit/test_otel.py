@@ -4,7 +4,29 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 
 from app.core.logging import _otel_context_processor
-from app.core.otel import get_current_trace_context
+from app.core.otel import _EXCLUDED_URLS, get_current_trace_context
+
+
+def test_otel_excludes_otlp_ingestion_to_prevent_loops() -> None:
+    for path in ("health", "metrics", "v1/logs", "v1/metrics", "v1/traces"):
+        assert path in _EXCLUDED_URLS
+
+
+def test_self_observability_prometheus_metrics_registered() -> None:
+    from prometheus_client import generate_latest
+
+    from app.otlp import metrics as _m  # noqa: F401
+
+    text = generate_latest().decode("utf-8")
+    for metric_name in (
+        "tracepilot_http_requests_total",
+        "tracepilot_http_request_duration_seconds",
+        "tracepilot_db_pool_checked_out",
+        "tracepilot_redis_available",
+        "tracepilot_investigation_failures_total",
+        "tracepilot_remediation_failures_total",
+    ):
+        assert metric_name in text
 
 
 def test_otel_trace_context_and_log_correlation() -> None:
