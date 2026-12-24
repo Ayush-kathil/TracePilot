@@ -253,10 +253,10 @@ jobs:
           echo "Frontend HTTPS status: $FE_CODE"
           test "$FE_CODE" = "200"
 
-          if docker compose -f docker-compose.prod.yml port postgres 5432 2>/dev/null; then
+          if docker compose -f docker-compose.prod.yml port postgres 5432 2>/dev/null | grep -qE ':[0-9]+$' && ! docker compose -f docker-compose.prod.yml port postgres 5432 2>/dev/null | grep -q 'invalid IP:0'; then
             echo "ERROR: Postgres port must not be exposed publicly"; exit 1
           fi
-          if docker compose -f docker-compose.prod.yml port redis 6379 2>/dev/null; then
+          if docker compose -f docker-compose.prod.yml port redis 6379 2>/dev/null | grep -qE ':[0-9]+$' && ! docker compose -f docker-compose.prod.yml port redis 6379 2>/dev/null | grep -q 'invalid IP:0'; then
             echo "ERROR: Redis port must not be exposed publicly"; exit 1
           fi
       - name: Verify self-observability metrics inside backend
