@@ -2,7 +2,6 @@
 
 from fastapi import FastAPI
 from opentelemetry import trace
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.resources import SERVICE_NAME, Resource
 from opentelemetry.sdk.trace import TracerProvider
@@ -33,6 +32,8 @@ def configure_otel(app: FastAPI) -> None:
         )
         provider = TracerProvider(resource=resource)
         if settings.otel_exporter_otlp_endpoint:
+            from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+
             endpoint = settings.otel_exporter_otlp_endpoint.rstrip("/")
             if not endpoint.endswith("/v1/traces"):
                 endpoint = f"{endpoint}/v1/traces"
